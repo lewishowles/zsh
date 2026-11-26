@@ -2,6 +2,13 @@ ZSH_CONFIG_ROOT="${ZSH_CONFIG_ROOT:-$HOME/Dev/Repositories/Configuration/zsh}"
 
 [[ -r "$ZSH_CONFIG_ROOT/environment.zsh" ]] && source "$ZSH_CONFIG_ROOT/environment.zsh"
 
+# Newer Rex releases only tell a pane its block, so ask Rex for the session.
+# The team, learner and planning launchers need both to open their panes.
+if [[ -n "${REX_BLOCK:-}" && -z "${REX_SESSION:-}" ]] && (( $+commands[rex] && $+commands[jq] )); then
+	REX_SESSION="$(command rex whoami --json 2>/dev/null | jq -r '.session_id // empty')"
+	[[ -n "$REX_SESSION" ]] && export REX_SESSION || unset REX_SESSION
+fi
+
 # Aliases & helpers — sources every aliases.*.zsh in sorted order.
 # Drop a new file in and it's picked up automatically; private/optional files
 # (e.g. aliases.external.zsh) simply don't error when absent.
