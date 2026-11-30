@@ -75,7 +75,7 @@ _hcom_learning_open_scout() {
 	account_env="$(_hcom_account_environment)"
 	scout_command="${account_env}HCOM_TEAM_LABEL=${team_label} scout ${(q)working_directory}"
 
-	_hcom_workflow_launch_rex_layout "$command_name" "$working_directory" 0 right 50 scout "$scout_command"
+	_hcom_workflow_launch_rex_layout "$command_name" "$working_directory" 0 right 33 scout "$scout_command"
 }
 
 # Kills the paired Scout pane after its learner fails to start, retrying briefly
