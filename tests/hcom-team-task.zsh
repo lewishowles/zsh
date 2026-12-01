@@ -1240,7 +1240,7 @@ for provider in claude codex; do
 	learn:$provider fixture-source || fail "unlabelled $provider learner did not launch"
 	[[ "$learner_team_label" == "learn-$provider" && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *"HCOM_TEAM_LABEL=learn-$provider scout "* ]] || fail "unlabelled $provider learner tags changed"
 done
-[[ "$(grep -c '^split -s fixture-origin-session -b block:learner --split=right --ratio 50 --label scout --focus=false -c .* --json$' "$HCOM_FIXTURE_REX_CALLS")" == 4 ]] || fail 'learners did not split their own Rex pane for each Scout'
+[[ "$(grep -c '^split -s fixture-origin-session -b block:learner --split=right --ratio 33 --label scout --focus=false -c .* --json$' "$HCOM_FIXTURE_REX_CALLS")" == 4 ]] || fail 'learners did not split their own Rex pane for each Scout'
 [[ "$(grep -c '^send -s fixture-origin-session -b block:scout .* scout ' "$HCOM_FIXTURE_REX_CALLS")" == 4 && "$(grep -c '^send-key -s fixture-origin-session -b block:scout enter$' "$HCOM_FIXTURE_REX_CALLS")" == 4 ]] || fail 'learners did not start every Scout in its Rex pane'
 
 print -r -- "[{\"tag\":\"${learner_repository_tag}-learn-codex-orchestrator\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
