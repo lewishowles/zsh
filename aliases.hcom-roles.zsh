@@ -21,13 +21,13 @@ fi
 #     An optional task ID followed by the team continue options. --force
 #     relaunches in a saved pane that looks busy; check the pane is at a shell
 #     prompt first, or the command is typed into the running agent.
-cont() {
+cont:hcom() {
 	if [[ $# -gt 0 && "$1" != -* ]]; then
-		_hcom_launch_team cont orchestrator reviewer implementer scout continue --task "$1" "${@:2}"
+		_hcom_launch_team cont:hcom orchestrator reviewer implementer scout continue --task "$1" "${@:2}"
 		return
 	fi
 
-	_hcom_launch_team cont orchestrator reviewer implementer scout continue "$@"
+	_hcom_launch_team cont:hcom orchestrator reviewer implementer scout continue "$@"
 }
 # Starts a team from messages copied out of a stopped team's session, for the
 # task named by the first argument when one is given.

@@ -575,7 +575,7 @@ _hcom_launch_team() {
 	local initial_prompt="${reply[4]}"  # Optional prompt passed to the orchestrator.
 	local skip_confirmation="${reply[5]}"  # Whether to start a continuation without prompting.
 	local requested_task_id="${reply[6]}"  # Task named with --task, or empty to find the in-progress task.
-	local force_relaunch="${reply[7]}"  # Whether cont may type into a busy saved pane.
+	local force_relaunch="${reply[7]}"  # Whether cont:hcom may type into a busy saved pane.
 
 	local team_scope_directory="${working_directory:-$PWD}"  # Directory used for tags and stored team scope.
 	local team_project_tag=""  # Main checkout folder tag for a task team, or original checkout folder tag for a root team.
@@ -592,7 +592,7 @@ _hcom_launch_team() {
 	local git_changes  # Git's short status for a ready default task.
 	local checkout_json  # Progress response when creating a managed checkout.
 	local picker_chosen=0  # Whether a task was chosen from the interactive picker.
-	local -a chosen_task_args  # Arguments that relaunch the team on a picked or quick task, as cont <task-id> --yes would.
+	local -a chosen_task_args  # Arguments that relaunch the team on a picked or quick task, as cont:hcom <task-id> --yes would.
 
 	# An explicit task is checked first so an unknown ID keeps its useful error.
 	if [[ -n "$requested_task_id" ]]; then
@@ -691,7 +691,7 @@ _hcom_launch_team() {
 			esac
 		fi
 
-		# A chosen task launches as cont <task-id> would, so it gets the same checks
+		# A chosen task launches as cont:hcom <task-id> would, so it gets the same checks
 		# for its checkout and live team without asking a second time.
 		if (( picker_chosen )); then
 		chosen_task_args=(continue --task "$selected_task_id" --dir "$team_scope_directory" --yes)
@@ -1371,8 +1371,8 @@ _hcom_select_in_progress_task() {
 			if [[ -z "$task_id" ]]; then
 				while IFS=$'\t' read -r listed_task_id listed_task_display listed_task_title; do
 					printf '%s\n' "$listed_task_title" >&2
-					if [[ "$command_name" == cont ]]; then
-						printf '  cont %s\n' "$listed_task_id" >&2
+					if [[ "$command_name" == cont:hcom ]]; then
+						printf '  cont:hcom %s\n' "$listed_task_id" >&2
 					else
 						printf '  %s continue --task %s\n' "$command_name" "$listed_task_id" >&2
 					fi
@@ -1436,7 +1436,7 @@ _hcom_select_in_progress_task() {
 # @param  {string}  allocation_mode
 #     Whether the launcher selected accounts by usage or kept the shell's account.
 # @param  {number}  force_relaunch
-#     1 when cont may type into a busy saved pane.
+#     1 when cont:hcom may type into a busy saved pane.
 _hcom_team_create_panes() {
 	# Public command responsible for the pane launch.
 	local command_name="$1"
@@ -1477,7 +1477,7 @@ _hcom_team_create_panes() {
 	local task_id="${17:-}"
 	# Whether the launcher chose the accounts by usage (auto) or kept the shell's (forced).
 	local allocation_mode="${18:-auto}"
-	# Whether cont may type into a busy saved pane.
+	# Whether cont:hcom may type into a busy saved pane.
 	local force_relaunch="${19:-0}"
 
 	# The team's directory, quoted for each typed role command.
@@ -1999,7 +1999,7 @@ _hcom_team_clear_peer() {
 #     or has lost its orchestrator pane. Its own saved record is kept when
 #     other tasks' records for the reused session are removed.
 # @param  {number}  force_relaunch
-#     1 when cont may type into a busy saved pane.
+#     1 when cont:hcom may type into a busy saved pane.
 _hcom_team_create_session() {
 	# Public command shown in diagnostics.
 	local command_name="$1"
@@ -2013,7 +2013,7 @@ _hcom_team_create_session() {
 	local previous_session_id="$5"
 	# Task that owns the saved session ID.
 	local task_id="${6:-}"
-	# Whether cont may type into a busy saved pane.
+	# Whether cont:hcom may type into a busy saved pane.
 	local force_relaunch="${7:-0}"
 	# Open Rex sessions.
 	local sessions_json
@@ -2070,10 +2070,10 @@ _hcom_team_create_session() {
 			block_id="$(_hcom_team_role_block "$blocks_json" "$role")" || return 1
 			[[ -z "$block_id" ]] && continue
 			process_json="$(command rex block call process -s "$session_id" -b "$block_id")" || return 1
-			# The pane running this command always looks busy because cont itself is its foreground
+			# The pane running this command always looks busy because the launcher is its foreground
 			# program, but nothing else can be running there, so only check the other panes.
 			if [[ "$block_id" != "${REX_BLOCK:-}" ]] && ! _hcom_team_pane_is_idle "$process_json" && (( ! force_relaunch )); then
-				_hcom_command_error "$command_name" "$(_hcom_team_pane_name "$session_id" "$role" "$block_id" "$window_id") is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont command again with --force."
+				_hcom_command_error "$command_name" "$(_hcom_team_pane_name "$session_id" "$role" "$block_id" "$window_id") is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force."
 				return 1
 			fi
 			case "$role" in
@@ -2283,7 +2283,7 @@ _hcom_team_older_tab() {
 }
 
 # Moves other tasks' saved session records for this team's tab to the trash, so
-# `cont` for those tasks no longer reopens a tab that now holds this team. Keeps
+# `cont:hcom` for those tasks no longer reopens a tab that now holds this team. Keeps
 # an older record whose tab cannot be identified, because it may belong to
 # another team in the session.
 #
@@ -3475,7 +3475,7 @@ _hcom_parse_team_args() {
 	local message_set=0
 	local clipboard_note=""  # Clipboard text from --clipboard, added after any --message text.
 	local task_id=""  # The --task identifier of the task this team continues.
-	local force_relaunch=0  # Whether cont may type into a busy saved pane.
+	local force_relaunch=0  # Whether cont:hcom may type into a busy saved pane.
 	while [[ $# -gt 0 ]]; do
 		case "$1" in
 			--dir)
@@ -3550,7 +3550,7 @@ _hcom_parse_team_args() {
 				shift
 				;;
 			--force)
-				if [[ "$command_name" != cont ]]; then
+				if [[ "$command_name" != cont:hcom ]]; then
 					_hcom_command_error "$command_name" 'unknown option: ' "$1"
 					return 1
 				fi

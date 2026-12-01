@@ -469,15 +469,15 @@ assert_command_error() {
 error_file="$fixture_dir/error"  # Captured error output for the exact-text checks below.
 assert_command_error 'team:codex: --dir requires a directory.' _hcom_parse_team_args team:codex --dir
 assert_command_error 'team: --task requires a task ID.' team --task
-assert_command_error 'cont: --task requires a task ID.' cont --task
+assert_command_error 'cont:hcom: --task requires a task ID.' cont:hcom --task
 assert_command_error 'team: --message requires text.' _hcom_parse_team_args team --message --yes
 assert_command_error 'team: --team requires a label.' _hcom_parse_team_args team --team
 assert_command_error 'team: invalid team label: Bad_Label'$'\n''team: use lowercase letters, numbers, and internal hyphens.' _hcom_parse_team_args team --team Bad_Label
 assert_command_error 'team: --task requires a task ID.' _hcom_parse_team_args team continue --task
 assert_command_error 'team: unknown option: --bad' _hcom_parse_team_args team --bad
 assert_command_error 'team: unknown option: --keep-agents' _hcom_parse_team_args team --keep-agents
-_hcom_parse_team_args cont continue --force || fail 'cont --force parses'
-[[ "${reply[7]}" == 1 ]] || fail 'cont --force did not reach the launcher'
+_hcom_parse_team_args cont:hcom continue --force || fail 'cont:hcom --force parses'
+[[ "${reply[7]}" == 1 ]] || fail 'cont:hcom --force did not reach the launcher'
 for launcher in team team:codex team:claude handoff; do
 	assert_command_error "$launcher: unknown option: --force" _hcom_parse_team_args "$launcher" continue --force
 done
@@ -499,12 +499,12 @@ unfunction pbpaste
 assert_command_error "team: working directory not found: $fixture_dir/missing" _hcom_parse_team_args team --dir "$fixture_dir/missing"
 assert_command_error "team:done: working directory not found: $fixture_dir/missing" _hcom_resolve_team_stop_scope team:done "$fixture_dir/missing" tsk_A_B
 export HCOM_FIXTURE_NO_NEXT_TASK=1  # Makes the progress stub return no task for the continuation error check.
-assert_command_error 'cont: nothing to continue in Fixture.' _hcom_preview_team_continuation cont "$fixture_dir/project" 1
+assert_command_error 'cont:hcom: nothing to continue in Fixture.' _hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1
 unset HCOM_FIXTURE_NO_NEXT_TASK
 
 # Returns a blank clipboard, so the empty clipboard error is checked without reading the real one.
 pbpaste() { print -r -- '   '; }
-assert_command_error 'cont: clipboard is empty, copy the last messages first' _hcom_team_continuation_prompt cont handover 0
+assert_command_error 'cont:hcom: clipboard is empty, copy the last messages first' _hcom_team_continuation_prompt cont:hcom handover 0
 unfunction pbpaste
 assert_command_error 'team:codex: unknown team continuation mode: invalid' _hcom_team_continuation_prompt team:codex invalid 0
 
@@ -650,7 +650,7 @@ source "$ZSH_CONFIG_ROOT/aliases.hcom-team.zsh"
 cli_style_span() {
 	print -r -- "[$2]$1[/]"
 }
-if _hcom_select_in_progress_task "${HCOM_FIXTURE_SELECTOR_COMMAND:-cont}" "$HCOM_FIXTURE_PROJECT_DIR" '' "${HCOM_FIXTURE_FORCE_PICKER:-0}"; then
+if _hcom_select_in_progress_task "${HCOM_FIXTURE_SELECTOR_COMMAND:-cont:hcom}" "$HCOM_FIXTURE_PROJECT_DIR" '' "${HCOM_FIXTURE_FORCE_PICKER:-0}"; then
 	print -r -- "SELECTED:${reply[1]}:${reply[2]}"
 else
 	print -r -- 'CANCELLED'
@@ -690,9 +690,9 @@ numbered_path="$fixture_dir/bin:${$(command -v jq):h}:/usr/bin:/bin:/usr/sbin:/s
 numbered_output="$(env PATH="$numbered_path" NO_COLOR=1 expect "$fixture_dir/select-task.expect" invalid-then-pick)" || fail 'numbered selector process failed'
 [[ "$numbered_output" == *'4. ready        Second ready task'*'3. in progress  First task'*'2. ready        Earlier ready task'*'1. in progress  Other task'* && "$numbered_output" == *'Choose a number from 1 to 4'* && "$numbered_output" == *'SELECTED:tsk_a_B:1'* && "$numbered_output" != *'Finished task'* ]] || fail 'numbered selector did not order and align the tasks'
 numbered_output="$(env PATH="$numbered_path" NO_COLOR=1 expect "$fixture_dir/select-task.expect" cancel-numbered)" || fail 'numbered cancellation process failed'
-[[ "$numbered_output" == *$'Other task\r\n  cont tsk_a_B'* && "$numbered_output" == *$'Earlier ready task\r\n  cont tsk_A-B'* && "$numbered_output" != *$'in progress  Other task\r\n  cont tsk_a_B'* && "$numbered_output" == *'CANCELLED'* && "$numbered_output" != *'SELECTED:'* ]] || fail 'empty answer did not print plain titles and continuation commands'
+[[ "$numbered_output" == *$'Other task\r\n  cont:hcom tsk_a_B'* && "$numbered_output" == *$'Earlier ready task\r\n  cont:hcom tsk_A-B'* && "$numbered_output" != *$'in progress  Other task\r\n  cont:hcom tsk_a_B'* && "$numbered_output" == *'CANCELLED'* && "$numbered_output" != *'SELECTED:'* ]] || fail 'empty answer did not print plain titles and continuation commands'
 numbered_output="$(env PATH="$numbered_path" HCOM_FIXTURE_SELECTOR_COMMAND=team:codex NO_COLOR=1 expect "$fixture_dir/select-task.expect" cancel-numbered)" || fail 'team selector cancellation process failed'
-[[ "$numbered_output" == *$'Other task\r\n  team:codex continue --task tsk_a_B'* && "$numbered_output" == *'CANCELLED'* && "$numbered_output" != *'  cont tsk_a_B'* ]] || fail 'team selector cancellation did not print its own continuation command'
+[[ "$numbered_output" == *$'Other task\r\n  team:codex continue --task tsk_a_B'* && "$numbered_output" == *'CANCELLED'* && "$numbered_output" != *'  cont:hcom tsk_a_B'* ]] || fail 'team selector cancellation did not print its own continuation command'
 
 # Stands in for fzf: records the rows it was shown, then picks the second task,
 # or exits as if Esc was pressed when HCOM_FIXTURE_FZF_CANCEL is 1.
@@ -716,12 +716,12 @@ fzf_output="$(env NO_COLOR=1 expect "$fixture_dir/select-task.expect" pick-fzf)"
 fzf_output="$(env HCOM_FIXTURE_FORCE_PICKER=1 HCOM_FIXTURE_FZF_READY=1 NO_COLOR=1 expect "$fixture_dir/select-task.expect" pick-ready)" || fail 'declined-task picker process failed'
 [[ "$fzf_output" == *'SELECTED:tsk_A-B:1'* && "$(<"$HCOM_FIXTURE_FZF_INPUT")" == *$'tsk_a_B\tin progress  Other task'* && "$(<"$HCOM_FIXTURE_FZF_INPUT")" == *$'tsk_A-B\tready        Earlier ready task'* ]] || fail 'declined-task picker lost the suggested task or a ready choice'
 fzf_output="$(env HCOM_FIXTURE_FZF_CANCEL=1 NO_COLOR=1 expect "$fixture_dir/select-task.expect" cancel-fzf)" || fail 'fzf cancellation process failed'
-[[ "$fzf_output" == *$'Other task\r\n  cont tsk_a_B'* && "$fzf_output" == *$'Second ready task\r\n  cont tsk_ready_two'* && "$fzf_output" != *$'in progress  Other task\r\n  cont tsk_a_B'* && "$fzf_output" == *'CANCELLED'* && "$fzf_output" != *'SELECTED:'* ]] || fail 'fzf cancellation did not print plain titles and continuation commands'
+[[ "$fzf_output" == *$'Other task\r\n  cont:hcom tsk_a_B'* && "$fzf_output" == *$'Second ready task\r\n  cont:hcom tsk_ready_two'* && "$fzf_output" != *$'in progress  Other task\r\n  cont:hcom tsk_a_B'* && "$fzf_output" == *'CANCELLED'* && "$fzf_output" != *'SELECTED:'* ]] || fail 'fzf cancellation did not print plain titles and continuation commands'
 fzf_output="$(env -u NO_COLOR HCOM_FIXTURE_FZF_CANCEL=1 expect "$fixture_dir/select-task.expect" cancel-fzf)" || fail 'coloured fzf cancellation process failed'
-[[ "$(<"$HCOM_FIXTURE_FZF_INPUT")" == *$'tsk_a_B\t[info]in progress[/]  Other task\tOther task'* && "$(<"$HCOM_FIXTURE_FZF_INPUT")" == *$'tsk_A-B\t[muted]ready      [/]  Earlier ready task\tEarlier ready task'* && "$fzf_output" == *$'Other task\r\n  cont tsk_a_B'* && "$fzf_output" == *$'Earlier ready task\r\n  cont tsk_A-B'* && "$fzf_output" != *'[info]'* && "$fzf_output" != *'[muted]'* && "$fzf_output" == *'CANCELLED'* ]] || fail 'coloured picker did not keep status markers out of cancellation titles'
+[[ "$(<"$HCOM_FIXTURE_FZF_INPUT")" == *$'tsk_a_B\t[info]in progress[/]  Other task\tOther task'* && "$(<"$HCOM_FIXTURE_FZF_INPUT")" == *$'tsk_A-B\t[muted]ready      [/]  Earlier ready task\tEarlier ready task'* && "$fzf_output" == *$'Other task\r\n  cont:hcom tsk_a_B'* && "$fzf_output" == *$'Earlier ready task\r\n  cont:hcom tsk_A-B'* && "$fzf_output" != *'[info]'* && "$fzf_output" != *'[muted]'* && "$fzf_output" == *'CANCELLED'* ]] || fail 'coloured picker did not keep status markers out of cancellation titles'
 
 # Stdin comes from /dev/null so the refusal is tested even when the suite runs in a terminal.
-if _hcom_select_in_progress_task cont "$fixture_dir/project" '' </dev/null 2>"$error_file"; then
+if _hcom_select_in_progress_task cont:hcom "$fixture_dir/project" '' </dev/null 2>"$error_file"; then
 	fail 'non-interactive selector accepted several tasks'
 fi
 [[ "$(<"$error_file")" == *'2 tasks are in progress; choose one with --task:'* && "$(<"$error_file")" == *'tsk_A_B  First task'* && "$(<"$error_file")" == *'tsk_a_B  Other task'* && "$(<"$error_file")" != *'No task chosen.'* ]] || fail 'non-interactive selector did not list task IDs without a cancellation message'
@@ -813,14 +813,14 @@ launched_team_tags=""
 # Task ID that the pane boundary received.
 launched_task_id=""
 print -r -- "[{\"tag\":\"${team_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-if cont --task tsk_A_B --yes 2>"$error_file"; then
-	fail 'cont launched a duplicate task team'
+if cont:hcom --task tsk_A_B --yes 2>"$error_file"; then
+	fail 'cont:hcom launched a duplicate task team'
 fi
-[[ "$(<"$error_file")" == $'\n'"cont: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont again." && "$pane_calls" == 0 ]] || fail 'cont refusal lost its name or reached the pane boundary'
-if cont --task tsk_A_B 2>"$error_file"; then
-	fail 'cont launched a duplicate task team without --yes'
+[[ "$(<"$error_file")" == $'\n'"cont:hcom: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont:hcom again." && "$pane_calls" == 0 ]] || fail 'cont:hcom refusal lost its name or reached the pane boundary'
+if cont:hcom --task tsk_A_B 2>"$error_file"; then
+	fail 'cont:hcom launched a duplicate task team without --yes'
 fi
-[[ "$(<"$error_file")" == $'\n'"cont: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont again." && "$pane_calls" == 0 ]] || fail 'cont refusal without --yes reached the pane boundary'
+[[ "$(<"$error_file")" == $'\n'"cont:hcom: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont:hcom again." && "$pane_calls" == 0 ]] || fail 'cont:hcom refusal without --yes reached the pane boundary'
 print -r -- "[{\"tag\":\"${root_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
 if _hcom_launch_team team:codex unused unused unused unused 2>"$error_file"; then
 	fail 'duplicate root team launched'
@@ -972,8 +972,8 @@ export HCOM_FIXTURE_PICKER_TASK_ID=tsk_A-B HCOM_FIXTURE_PICKER_AFTER_DECLINE=1
 prior_pane_calls="$pane_calls"
 _hcom_launch_team team:codex unused unused unused unused continue || fail 'declined preview did not launch the chosen task'
 [[ "$pane_calls" == $((prior_pane_calls + 1)) && "$(<"$fixture_dir/preview-calls")" == decline ]] || fail 'declined preview reopened confirmation or launched more than once'
-_hcom_launch_team cont unused unused unused unused continue --force || fail 'cont --force lost a chosen task'
-[[ "$launched_force_relaunch" == 1 ]] || fail 'cont --force lost its option after task selection'
+_hcom_launch_team cont:hcom unused unused unused unused continue --force || fail 'cont:hcom --force lost a chosen task'
+[[ "$launched_force_relaunch" == 1 ]] || fail 'cont:hcom --force lost its option after task selection'
 unset HCOM_FIXTURE_PICKER_TASK_ID HCOM_FIXTURE_PICKER_AFTER_DECLINE
 export HCOM_FIXTURE_PICKER_CANCEL=1 HCOM_FIXTURE_PICKER_AFTER_DECLINE=1
 : > "$fixture_dir/preview-calls"
@@ -990,22 +990,22 @@ export HCOM_FIXTURE_HAS_HANDOFF=1
 _hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes || fail 'named in-progress task with a handoff'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" ]] || fail 'named in-progress task ignored its recorded checkout'
 [[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_a_B from the task handoff in this prompt. Do not select a new task.'* && "$launched_orchestrator_prompt" != *'progress context get --task tsk_a_B --json'* ]] || fail 'named in-progress task did not use the resume prompt'
-# The public cont command launches the task it is given, under that task's team label.
+# The public cont:hcom command launches the task it is given, under that task's team label.
 print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
 prior_pane_calls="$pane_calls"
-cont tsk_a_B --yes || fail 'public cont task ID did not launch'
-[[ "$pane_calls" == $((prior_pane_calls + 1)) && "$launched_task_id" == tsk_a_B && "$launched_team_tags" == *'-another-task-orchestrator|'* ]] || fail 'public cont task ID selected the wrong task or team label'
-cont tsk_a_B --yes --force || fail 'public cont --force did not launch'
-[[ "$launched_force_relaunch" == 1 ]] || fail 'public cont --force did not reach pane creation'
-[[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_a_B from the task handoff in this prompt. Do not select a new task.'* ]] || fail 'public cont task ID lost the resume instruction'
-[[ "$launched_orchestrator_prompt" == *$'Task record for tsk_a_B:\nTitle: Other task\nOverview: Finish the fixture work in order.\nDone when:\n  - The fixture work is complete.\nFiles:\n  - aliases.hcom-team.zsh\n  - tests/hcom-team-task.zsh\nChunks:\n  - chk_done [done] Finished chunk\n  - chk_active [active] Active chunk\n    Description: Print the record.\n    Review question: Can the team act from it?\n  - chk_pending [pending] Pending chunk\n    Description: Finish the prompt tests.\n    Review question: Do the tests cover the prompt?\n  - chk_skipped [skipped] Skipped chunk'* ]] || fail 'public cont task ID lost the readable task record'
-[[ "$launched_orchestrator_prompt" != *'Keep this off the prompt.'* ]] || fail 'public cont task ID printed details for a finished chunk'
-[[ "$launched_orchestrator_prompt" != *'Do not print skipped details.'* && "$launched_orchestrator_prompt" != *'Do not print this either?'* ]] || fail 'public cont task ID printed details for a skipped chunk'
-[[ "$launched_orchestrator_prompt" == *$'Task handoff for tsk_a_B:\nCurrent goal: Continue the fixture task\nNext step: 1. Read the saved handoff\n  2. Resume the task'* ]] || fail 'public cont task ID lost the labelled task handoff'
-[[ "$launched_orchestrator_prompt" == *$'Project handoff:\nStanding context: Project handoff line one\n  Project handoff line two'* ]] || fail 'public cont task ID lost the labelled project handoff'
-[[ "$launched_orchestrator_prompt" == *"Git status for $fixture_dir/tsk_a_B:"$'\nClean checkout (no changes).'* ]] || fail 'public cont task ID missed its checkout status'
-cont tsk_a_B </dev/null &> "$fixture_dir/cont-task-output" || fail 'public cont task ID without --yes did not launch'
-[[ "$(<"$fixture_dir/cont-task-output")" != *'Start this task?'* ]] || fail 'public cont task ID without --yes showed a confirmation'
+cont:hcom tsk_a_B --yes || fail 'public cont:hcom task ID did not launch'
+[[ "$pane_calls" == $((prior_pane_calls + 1)) && "$launched_task_id" == tsk_a_B && "$launched_team_tags" == *'-another-task-orchestrator|'* ]] || fail 'public cont:hcom task ID selected the wrong task or team label'
+cont:hcom tsk_a_B --yes --force || fail 'public cont:hcom --force did not launch'
+[[ "$launched_force_relaunch" == 1 ]] || fail 'public cont:hcom --force did not reach pane creation'
+[[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_a_B from the task handoff in this prompt. Do not select a new task.'* ]] || fail 'public cont:hcom task ID lost the resume instruction'
+[[ "$launched_orchestrator_prompt" == *$'Task record for tsk_a_B:\nTitle: Other task\nOverview: Finish the fixture work in order.\nDone when:\n  - The fixture work is complete.\nFiles:\n  - aliases.hcom-team.zsh\n  - tests/hcom-team-task.zsh\nChunks:\n  - chk_done [done] Finished chunk\n  - chk_active [active] Active chunk\n    Description: Print the record.\n    Review question: Can the team act from it?\n  - chk_pending [pending] Pending chunk\n    Description: Finish the prompt tests.\n    Review question: Do the tests cover the prompt?\n  - chk_skipped [skipped] Skipped chunk'* ]] || fail 'public cont:hcom task ID lost the readable task record'
+[[ "$launched_orchestrator_prompt" != *'Keep this off the prompt.'* ]] || fail 'public cont:hcom task ID printed details for a finished chunk'
+[[ "$launched_orchestrator_prompt" != *'Do not print skipped details.'* && "$launched_orchestrator_prompt" != *'Do not print this either?'* ]] || fail 'public cont:hcom task ID printed details for a skipped chunk'
+[[ "$launched_orchestrator_prompt" == *$'Task handoff for tsk_a_B:\nCurrent goal: Continue the fixture task\nNext step: 1. Read the saved handoff\n  2. Resume the task'* ]] || fail 'public cont:hcom task ID lost the labelled task handoff'
+[[ "$launched_orchestrator_prompt" == *$'Project handoff:\nStanding context: Project handoff line one\n  Project handoff line two'* ]] || fail 'public cont:hcom task ID lost the labelled project handoff'
+[[ "$launched_orchestrator_prompt" == *"Git status for $fixture_dir/tsk_a_B:"$'\nClean checkout (no changes).'* ]] || fail 'public cont:hcom task ID missed its checkout status'
+cont:hcom tsk_a_B </dev/null &> "$fixture_dir/cont-hcom-task-output" || fail 'public cont:hcom task ID without --yes did not launch'
+[[ "$(<"$fixture_dir/cont-hcom-task-output")" != *'Start this task?'* ]] || fail 'public cont:hcom task ID without --yes showed a confirmation'
 # A blocked task can resume only when a saved handoff exists.
 print -r -- "$fixture_dir/tsk_a_B" > "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_blocked"
 _hcom_launch_team team:codex unused unused unused unused continue --task tsk_blocked --yes || fail 'blocked task with a handoff did not resume'
@@ -1825,11 +1825,11 @@ HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:c
 # A busy role pane stops relaunch before any command is typed.
 export HCOM_FIXTURE_REX_PROCESS=claude
 : > "$HCOM_FIXTURE_REX_CALLS"
-assert_command_error "team:codex: the orchestrator pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont command again with --force." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex
+assert_command_error "team:codex: the orchestrator pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'send '* ]] || fail 'busy pane received a launch command'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex '' auto 1 || fail 'forced relaunch over a busy pane'
-[[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'send -s session:fixture -b block:orchestrator source '* && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'send-key -s session:fixture -b block:orchestrator enter'* ]] || fail 'cont --force did not type the relaunch command into the busy pane'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex '' auto 1 || fail 'forced relaunch over a busy pane'
+[[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'send -s session:fixture -b block:orchestrator source '* && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'send-key -s session:fixture -b block:orchestrator enter'* ]] || fail 'cont:hcom --force did not type the relaunch command into the busy pane'
 unset HCOM_FIXTURE_REX_PROCESS
 
 # A missing scout pane is created beneath the reviewer in the reused session.
@@ -1938,7 +1938,7 @@ mkdir -p "$XDG_STATE_HOME/hcom-team/session:orphan"
 print -r -- session:orphan > "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"
 export HCOM_FIXTURE_REX_BUSY_BLOCK=block:scout
 : > "$HCOM_FIXTURE_REX_CALLS"
-assert_command_error "team:codex: the scout pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont command again with --force." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:orphan 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B
+assert_command_error "team:codex: the scout pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:orphan 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* && -f "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B" ]] || fail 'busy orphan session was replaced'
 unset HCOM_FIXTURE_REX_BUSY_BLOCK
 : > "$HCOM_FIXTURE_REX_CALLS"
