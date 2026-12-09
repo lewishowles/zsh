@@ -401,3 +401,39 @@ _hcom_quota_account_directory() {
 		fi
 	fi
 }
+
+# Prints the configured role a solo launch should start. A Codex role that has a Claude
+# version, such as scout or implementer, switches to it while both Codex accounts are
+# spent, because a Codex agent can do no work until its quota refills. A Codex role
+# without one, such as orchestrator-codex, keeps Codex and warns. An account already
+# chosen by hand, by acct2 or by a team is left alone, as the solo account choice does,
+# and a failed quota check keeps the role as given.
+#
+# @param  {string}  command_name
+#     The public command shown in the warning and written to the decision log.
+# @param  {string}  role
+#     The configured role the command asked for, a key of HCOM_ROLE_CONFIG.
+_hcom_quota_role() {
+	local command_name="$1"  # Public command responsible for the launch.
+	local role="$2"  # Configured role the command asked for.
+	local allocation  # Allocator output: heavier account, lighter account, exhausted flag.
+
+	if [[ "${HCOM_ROLE_CONFIG[$role]%%|*}" != codex || -n "${CODEX_HOME:-}${CLAUDE_CONFIG_DIR:-}" || -n "${HCOM_ACCOUNT+x}" ]]; then
+		print -r -- "$role"
+		return 0
+	fi
+
+	# The account choice runs the same check again and reports a failure there, so this one stays quiet.
+	if ! allocation="$(_hcom_quota_allocate "$command_name" codex 2>/dev/null)" || [[ "${allocation##* }" != 1 ]]; then
+		print -r -- "$role"
+		return 0
+	fi
+
+	if [[ -n "${HCOM_ROLE_CONFIG[${role}-claude]:-}" ]]; then
+		printf '%s: Codex is exhausted; launching the Claude %s instead.\n' "$command_name" "$role" >&2
+		print -r -- "${role}-claude"
+	else
+		printf '%s: Codex is exhausted; launching anyway on its two nearly empty accounts.\n' "$command_name" >&2
+		print -r -- "$role"
+	fi
+}

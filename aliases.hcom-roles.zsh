@@ -91,6 +91,8 @@ typeset -A HCOM_ROLE_CONFIG=(
 # puts --command <name> straight after the role so errors use that name.
 # Role commands such as scout pass their arguments straight through, so they
 # accept --command too; it only changes the name shown in errors.
+# While both Codex accounts are spent, scout and implementer start their Claude
+# versions instead, and other Codex roles warn before launching.
 #
 # @param  {string}  role
 #     The configured role to launch.
@@ -175,6 +177,8 @@ _hcom_launch_configured_role() {
 			return 1
 		fi
 	fi
+
+	role="$(_hcom_quota_role "$command_name" "$role")"
 
 	local -a role_config
 	role_config=("${(@s:|:)HCOM_ROLE_CONFIG[$role]}")
