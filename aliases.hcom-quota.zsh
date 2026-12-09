@@ -82,7 +82,9 @@ print("\n".join(lines))
 }
 
 # Prints the heavier and lighter account IDs, then 1 when both accounts have under 5% of
-# their weekly quota left, or 0 otherwise.
+# either their five-hour or their weekly quota left, or 0 otherwise. An account with
+# its five-hour quota spent cannot run an agent until that window resets, however
+# much weekly quota it has.
 #
 # Each account's score is the lower of its five-hour and weekly room, so the tighter
 # limit decides. The higher score takes the heavier role, and ties favour default.
@@ -106,7 +108,7 @@ _hcom_quota_allocate() {
 	local provider="$2"  # Provider whose two accounts are being compared.
 	local available  # Both quota lines on success, or the probe diagnostic on failure.
 	local -i heavier_index=1 lighter_index=2  # Positions in the per-account arrays, default first.
-	local -i provider_exhausted  # 1 when both accounts have under 5% weekly quota left.
+	local -i provider_exhausted  # 1 when both accounts have under 5% of their five-hour or weekly quota left.
 	local -i current_time  # One clock reading shared by both account scores.
 	local -i account_index  # Position of the account being read, matching account_ids.
 
@@ -195,7 +197,7 @@ _hcom_quota_allocate() {
 		lighter_index=$heavier_index
 	fi
 
-	provider_exhausted=$(( weekly_remaining[1] < 5 && weekly_remaining[2] < 5 ))
+	provider_exhausted=$(( (session_remaining[1] < 5 || weekly_remaining[1] < 5) && (session_remaining[2] < 5 || weekly_remaining[2] < 5) ))
 
 	_hcom_quota_record_decision "$current_time" "$command_name" "$provider" \
 		"${session_remaining[1]}" "${weekly_remaining[1]}" "$(printf '%.2f' "${session_rooms[1]}")" "$(printf '%.2f' "${weekly_rooms[1]}")" "$(printf '%.2f' "${account_scores[1]}")" "${limiting_windows[1]}" "${skipped[1]}" \
