@@ -624,6 +624,17 @@ _hcom_launch_team() {
 		launch_team_tags="$(HCOM_TEAM_PROJECT_TAG="$team_project_tag" _hcom_team_tags "$command_name" "$team_scope_directory" "$team_label")" || return 1
 		_hcom_refuse_live_tags "$command_name" "$launch_team_tags" || return 1
 		if [[ "$launch_mode" == continue ]]; then
+			# Naming a parked task brings it back into the queue, so the checks below
+			# treat it by the status it returns to.
+			if [[ "$requested_task_status" == parked ]]; then
+				if ! (cd "$team_scope_directory" && progress task unpark "$requested_task_id" >/dev/null 2>&1); then
+					_hcom_command_error "$command_name" 'could not unpark task ' "$requested_task_id" '.'
+					return 1
+				fi
+				_hcom_read_task_team "$command_name" "$team_scope_directory" "$requested_task_id" || return 1
+				requested_task_status="${reply[3]}"
+				selected_task_json="${reply[4]}"
+			fi
 			if [[ "$requested_task_status" != ready && "$requested_task_status" != in-progress && "$requested_task_status" != blocked ]]; then
 				_hcom_command_error "$command_name" 'task ' "$requested_task_id" ' has status ' "${requested_task_status:-none}" '; only ' 'ready, in-progress, or blocked' ' tasks can continue.'
 				return 1

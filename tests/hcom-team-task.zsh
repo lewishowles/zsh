@@ -10,7 +10,7 @@ unset HCOM_TEAM_LABEL HCOM_TEAM_PROJECT_TAG
 repo_root="${0:A:h:h}"  # Repository containing the alias files under test.
 fixture_dir="$(mktemp -d)"  # Isolated command stubs and agent-list data.
 trap 'rm -rf "$fixture_dir"' EXIT
-mkdir -p "$fixture_dir/bin" "$fixture_dir/Agents" "$fixture_dir/project" "$fixture_dir/worktree-state" "$fixture_dir/tsk_A__B" "$fixture_dir/tsk_a_B" "$fixture_dir/tsk_A_-B" "$fixture_dir/tsk_quick"
+mkdir -p "$fixture_dir/bin" "$fixture_dir/Agents" "$fixture_dir/project" "$fixture_dir/worktree-state" "$fixture_dir/tsk_A__B" "$fixture_dir/tsk_a_B" "$fixture_dir/tsk_A_-B" "$fixture_dir/tsk_parked" "$fixture_dir/tsk_quick"
 
 # Fails with a focused assertion message.
 #
@@ -106,6 +106,12 @@ if [[ "$1" == task && "$2" == list && "$3" == --status && "$4" == in-progress &&
 	print -r -- '{"ok":true,"data":{"items":[{"id":"tsk_A_B","title":"First task","status":"in-progress","position":3},{"id":"tsk_a_B","title":"Other task","status":"in-progress","position":1}]}}'
 	exit 0
 fi
+if [[ "$1" == task && "$2" == unpark && "$3" == tsk_parked ]]; then
+	print -r -- "$PWD $3" >> "$HCOM_FIXTURE_UNPARK_CALLS"
+	[[ "${HCOM_FIXTURE_UNPARK_FAIL:-0}" == 1 ]] && exit 1
+	print -r -- "${HCOM_FIXTURE_UNPARK_STATUS:-ready}" > "$HCOM_FIXTURE_UNPARK_STATE"
+	exit 0
+fi
 if [[ "$1" == context && "$2" == get && "$3" == --task && "$5" == --json ]]; then
 	print -r -- "$4" >> "$HCOM_FIXTURE_CONTEXT_CALLS"
 	[[ "${HCOM_FIXTURE_TASK_CONTEXT_FAIL:-0}" == 1 ]] && exit 1
@@ -169,6 +175,7 @@ if [[ "$1" == worktree && ( "$2" == get || "$2" == ensure ) && "$4" == --json ]]
 	exit 0
 fi
 [[ "$1" == task && "$2" == get && "$4" == --json ]] || exit 1
+[[ "$3" == tsk_parked ]] && print -r -- "$3" >> "$HCOM_FIXTURE_PARKED_GET_CALLS"
 task_status=ready
 task_title='Selected task'  # Title the preview shows for the named task.
 task_chunks='[]'  # Chunk records returned with the task, as JSON.
@@ -184,6 +191,7 @@ case "$3" in
 	tsk_legacy) task_slug=older-task ;;
 	tsk_bad_slug) task_slug='Bad_Task' ;;
 	tsk_blocked) task_slug=blocked-task; task_status=blocked ;;
+	tsk_parked) task_slug=parked-task; task_status=parked; [[ -s "$HCOM_FIXTURE_UNPARK_STATE" ]] && task_status="$(<"$HCOM_FIXTURE_UNPARK_STATE")" ;;
 	tsk_needs_decision) task_slug=decision-task; task_status=needs-decision ;;
 	tsk_done) task_slug=finished-task; task_status=done ;;
 	tsk_quick) task_slug=quick-blue; task_title='Quick: blue'; [[ "${HCOM_FIXTURE_QUICK_STATE:-new}" == unfinished ]] && task_status=in-progress ;;
@@ -358,6 +366,9 @@ export HCOM_FIXTURE_COMPLETE_CALLS="$fixture_dir/complete-calls"
 export HCOM_FIXTURE_GIT_CALLS="$fixture_dir/git-calls"
 export HCOM_FIXTURE_MAIN_CHECKOUT="$fixture_dir/Agents"
 export HCOM_FIXTURE_CONTEXT_CALLS="$fixture_dir/context-calls"
+export HCOM_FIXTURE_UNPARK_CALLS="$fixture_dir/unpark-calls"
+export HCOM_FIXTURE_UNPARK_STATE="$fixture_dir/unpark-state"
+export HCOM_FIXTURE_PARKED_GET_CALLS="$fixture_dir/parked-get-calls"
 export HCOM_FIXTURE_WORKTREE_STATE_DIR="$fixture_dir/worktree-state"
 export HCOM_FIXTURE_WORKTREE_ROOT="$fixture_dir"
 export HCOM_FIXTURE_REX_CALLS="$fixture_dir/rex-calls"
@@ -983,6 +994,67 @@ _hcom_launch_team team:codex unused unused unused unused continue || fail 'cance
 unset HCOM_FIXTURE_PICKER_CANCEL HCOM_FIXTURE_PICKER_AFTER_DECLINE
 functions -c _hcom_saved_preview_team_continuation _hcom_preview_team_continuation
 unfunction _hcom_saved_preview_team_continuation
+
+# A parked task returning ready uses a new checkout and the usual start command.
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+: > "$HCOM_FIXTURE_UNPARK_CALLS"
+: > "$HCOM_FIXTURE_PARKED_GET_CALLS"
+: > "$HCOM_FIXTURE_WORKTREE_CALLS"
+cont:hcom tsk_parked --yes || fail 'parked task returning ready did not launch'
+[[ "$(<"$HCOM_FIXTURE_UNPARK_CALLS")" == "$PWD tsk_parked" && "$(<"$HCOM_FIXTURE_PARKED_GET_CALLS")" == $'tsk_parked\ntsk_parked' ]] || fail 'parked task was not unparked and re-read in the team scope'
+[[ "$launched_pane_directory" == "$fixture_dir/tsk_parked" && "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == $'get tsk_parked\nensure tsk_parked' ]] || fail 'ready task did not launch in its own checkout'
+[[ "$launched_orchestrator_prompt" == *$'Your command to start the task is:\nprogress task start tsk_parked --secondary'* && "$launched_orchestrator_prompt" != *'progress task unpark'* ]] || fail 'ready task did not use the usual secondary start command'
+export HCOM_FIXTURE_NO_ACTIVE_TASKS=1
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+_hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes || fail 'parked task without other active tasks did not launch'
+[[ "$launched_orchestrator_prompt" == *$'Your command to start the task is:\nprogress task start tsk_parked'* && "$launched_orchestrator_prompt" != *'progress task start tsk_parked --secondary'* ]] || fail 'ready task started as secondary without another active task'
+unset HCOM_FIXTURE_NO_ACTIVE_TASKS
+
+# A parked task returning blocked resumes from its saved handoff.
+export HCOM_FIXTURE_UNPARK_STATUS=blocked HCOM_FIXTURE_HAS_HANDOFF=1
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+print -r -- "$fixture_dir/tsk_a_B" > "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_parked"
+_hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes || fail 'parked task returning blocked did not resume'
+[[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" && "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_parked from the task handoff in this prompt. Do not select a new task.'* ]] || fail 'blocked task did not resume in its checkout from the handoff'
+[[ "$launched_orchestrator_prompt" == *$'Task handoff for tsk_parked:\nCurrent goal: Continue the fixture task'* && "$launched_orchestrator_prompt" != *'progress task unpark'* ]] || fail 'blocked task lost its handoff or received an unpark instruction'
+unset HCOM_FIXTURE_HAS_HANDOFF
+
+# A parked task returning waiting is unparked but refused before pane creation.
+export HCOM_FIXTURE_UNPARK_STATUS=waiting
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+prior_pane_calls="$pane_calls"
+assert_command_error 'team:codex: task tsk_parked has status waiting; only ready, in-progress, or blocked tasks can continue.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+[[ "$(<"$HCOM_FIXTURE_UNPARK_STATE")" == waiting && "$pane_calls" == "$prior_pane_calls" ]] || fail 'waiting task was not unparked or reached pane creation'
+unset HCOM_FIXTURE_UNPARK_STATUS
+
+# A parked task returning needs-decision is unparked but refused before pane creation.
+export HCOM_FIXTURE_UNPARK_STATUS=needs-decision
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+prior_pane_calls="$pane_calls"
+assert_command_error 'team:codex: task tsk_parked has status needs-decision; only ready, in-progress, or blocked tasks can continue.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+[[ "$(<"$HCOM_FIXTURE_UNPARK_STATE")" == needs-decision && "$pane_calls" == "$prior_pane_calls" ]] || fail 'needs-decision task was not unparked or reached pane creation'
+unset HCOM_FIXTURE_UNPARK_STATUS
+
+# A parked task whose team is already running is refused before it is unparked.
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+: > "$HCOM_FIXTURE_UNPARK_CALLS"
+_hcom_read_task_team team "$PWD" tsk_parked || fail 'parked task team address'
+# The role tags a running team for the parked task would hold, joined with "|".
+parked_team_tags="$(HCOM_TEAM_PROJECT_TAG="${reply[1]}" _hcom_team_tags team "$PWD" "${reply[2]}")"
+print -r -- "[{\"tag\":\"${parked_team_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
+prior_pane_calls="$pane_calls"
+assert_command_error "team:codex: peer already holds ${parked_team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run team:codex again." _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+[[ ! -s "$HCOM_FIXTURE_UNPARK_CALLS" && ! -s "$HCOM_FIXTURE_UNPARK_STATE" && "$pane_calls" == "$prior_pane_calls" ]] || fail 'live parked task team reached unpark or pane creation'
+print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
+
+# An unpark failure stops before a checkout or pane is created.
+export HCOM_FIXTURE_UNPARK_FAIL=1
+: > "$HCOM_FIXTURE_UNPARK_STATE"
+: > "$HCOM_FIXTURE_WORKTREE_CALLS"
+prior_pane_calls="$pane_calls"
+assert_command_error 'team:codex: could not unpark task tsk_parked.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+[[ "$pane_calls" == "$prior_pane_calls" && ! -s "$HCOM_FIXTURE_WORKTREE_CALLS" ]] || fail 'failed unpark reached checkout or pane creation'
+unset HCOM_FIXTURE_UNPARK_FAIL
 
 # An in-progress task with a handoff uses its recorded checkout and resume prompt.
 print -r -- "$fixture_dir/tsk_a_B" > "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_a_B"
