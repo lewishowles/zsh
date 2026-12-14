@@ -130,15 +130,6 @@ if [[ "$1" == context && "$2" == get && "$3" == --task && "$5" == --json ]]; the
 	fi
 	exit 0
 fi
-if [[ "$1" == context && "$2" == get && "$3" == --json ]]; then
-	[[ "${HCOM_FIXTURE_PROJECT_CONTEXT_FAIL:-0}" == 1 ]] && exit 1
-	if [[ "${HCOM_FIXTURE_PROJECT_HANDOFF_EMPTY:-0}" == 1 ]]; then
-		print -r -- '{"ok":true,"data":null}'
-		exit 0
-	fi
-	print -r -- '{"ok":true,"data":{"standing_context":"Project handoff line one\nProject handoff line two"}}'
-	exit 0
-fi
 if [[ "$1" == next && "$2" == --json ]]; then
 	if [[ "${HCOM_FIXTURE_NO_NEXT_TASK:-0}" == 1 ]]; then
 		print -r -- '{"ok":true,"data":{"project":{"name":"Fixture"},"task":null,"chunk":null}}'
@@ -616,7 +607,7 @@ for task_id in tsk_needs_decision tsk_done; do
 done
 
 plain_prompt="$(_hcom_team_continuation_prompt team continue 0)"  # Prompt used by ordinary continue.
-[[ "$plain_prompt" == 'Continue with the next ready work, using the project handoff and Git status in this prompt.' ]] || fail 'plain continue prompt changed'
+[[ "$plain_prompt" == 'Continue with the next ready work, using the task record, task handoff, and Git status in this prompt.' ]] || fail 'plain continue prompt changed'
 plain_ready_prompt="$(_hcom_team_continuation_prompt team continue 1)"  # Prompt used by a ready default task.
 [[ "$plain_ready_prompt" == *'Start the selected task. If it has no chunks, plan them with the `project-plan-task` skill.'* ]] || fail 'plain ready prompt changed'
 # Prompt for a ready task chosen by ID.
@@ -1074,7 +1065,7 @@ cont:hcom tsk_a_B --yes --force || fail 'public cont:hcom --force did not launch
 [[ "$launched_orchestrator_prompt" != *'Keep this off the prompt.'* ]] || fail 'public cont:hcom task ID printed details for a finished chunk'
 [[ "$launched_orchestrator_prompt" != *'Do not print skipped details.'* && "$launched_orchestrator_prompt" != *'Do not print this either?'* ]] || fail 'public cont:hcom task ID printed details for a skipped chunk'
 [[ "$launched_orchestrator_prompt" == *$'Task handoff for tsk_a_B:\nCurrent goal: Continue the fixture task\nNext step: 1. Read the saved handoff\n  2. Resume the task'* ]] || fail 'public cont:hcom task ID lost the labelled task handoff'
-[[ "$launched_orchestrator_prompt" == *$'Project handoff:\nStanding context: Project handoff line one\n  Project handoff line two'* ]] || fail 'public cont:hcom task ID lost the labelled project handoff'
+[[ "$launched_orchestrator_prompt" != *'Project handoff:'* ]] || fail 'public cont:hcom task ID printed a project handoff'
 [[ "$launched_orchestrator_prompt" == *"Git status for $fixture_dir/tsk_a_B:"$'\nClean checkout (no changes).'* ]] || fail 'public cont:hcom task ID missed its checkout status'
 cont:hcom tsk_a_B </dev/null &> "$fixture_dir/cont-hcom-task-output" || fail 'public cont:hcom task ID without --yes did not launch'
 [[ "$(<"$fixture_dir/cont-hcom-task-output")" != *'Start this task?'* ]] || fail 'public cont:hcom task ID without --yes showed a confirmation'
@@ -1099,7 +1090,7 @@ pbpaste() { print -rn -- 'Copied handoff messages'; }
 handoff tsk_a_B || fail 'named handoff with a checkout did not launch'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" ]] || fail 'named handoff ignored its recorded checkout'
 [[ "$launched_orchestrator_prompt" == *'The handover is for task tsk_a_B.'* ]] || fail 'named handoff did not name its task'
-[[ "$launched_orchestrator_prompt" == *'Task handoff for tsk_a_B:'* && "$launched_orchestrator_prompt" == *'Project handoff:'* && "$launched_orchestrator_prompt" == *"Git status for $fixture_dir/tsk_a_B:"* ]] || fail 'named handover missed its startup facts'
+[[ "$launched_orchestrator_prompt" == *'Task handoff for tsk_a_B:'* && "$launched_orchestrator_prompt" != *'Project handoff:'* && "$launched_orchestrator_prompt" == *"Git status for $fixture_dir/tsk_a_B:"* ]] || fail 'named handover missed its startup facts'
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_a_B" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_a_B.old"
 
 # A started task without a recorded checkout must stay in its original checkout.
@@ -1150,7 +1141,7 @@ unset HCOM_FIXTURE_SEVERAL_TASKS
 HCOM_FIXTURE_NEXT_STATUS=ready
 export HCOM_FIXTURE_NO_ACTIVE_TASKS=1
 _hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'plain continue without an in-progress task'
-[[ "$launched_orchestrator_prompt" == "$plain_ready_prompt"* && "$launched_orchestrator_prompt" == *$'Task record for tsk_A_B:\nTitle: Fixture task'* && "$launched_orchestrator_prompt" == *$'Task handoff for tsk_A_B:\nNo task handoff saved.'* && "$launched_orchestrator_prompt" == *'Project handoff:'* && "$launched_orchestrator_prompt" == *"Git status for $PWD:"* ]] || fail 'plain continue without a selected task missed its startup facts'
+[[ "$launched_orchestrator_prompt" == "$plain_ready_prompt"* && "$launched_orchestrator_prompt" == *$'Task record for tsk_A_B:\nTitle: Fixture task'* && "$launched_orchestrator_prompt" == *$'Task handoff for tsk_A_B:\nNo task handoff saved.'* && "$launched_orchestrator_prompt" != *'Project handoff:'* && "$launched_orchestrator_prompt" == *"Git status for $PWD:"* ]] || fail 'plain continue without a selected task missed its startup facts'
 
 # A blocked next task resumes from the handoff even when no task is in progress.
 HCOM_FIXTURE_NEXT_STATUS=blocked
@@ -1164,10 +1155,7 @@ HCOM_FIXTURE_NEXT_STATUS=ready
 # startup facts. Multi-line task-record text keeps its indentation.
 empty_handoff_prompt="$(_hcom_team_startup_facts "$fixture_dir/project" tsk_A_B '{"ok":true,"data":{"id":"tsk_A_B","title":"Selected task"}}')"
 [[ "$empty_handoff_prompt" == *$'Task handoff for tsk_A_B:\nNo task handoff saved.'* ]] || fail 'startup facts hid the empty task handoff'
-export HCOM_FIXTURE_PROJECT_HANDOFF_EMPTY=1
-empty_project_handoff_prompt="$(_hcom_team_startup_facts "$fixture_dir/project" tsk_A_B '{"ok":true,"data":{"id":"tsk_A_B","title":"Selected task"}}')"
-[[ "$empty_project_handoff_prompt" == *$'Project handoff:\nNo project handoff saved.'* ]] || fail 'startup facts hid the empty project handoff'
-unset HCOM_FIXTURE_PROJECT_HANDOFF_EMPTY
+[[ "$empty_handoff_prompt" != *'Project handoff:'* ]] || fail 'startup facts printed a project handoff'
 print -r -- '{"ok":true,"data":{"current_goal":"Continue work","previous_step":"Read the task","next_step":"Edit the launcher","standing_context":"Keep the scope narrow","verify_with":"Run the fixture","stop_marker":"Wait for review","unused_field":"Do not print this"}}' > "$fixture_dir/labelled-handoff.json"
 export HCOM_FIXTURE_HANDOFF_FILE="$fixture_dir/labelled-handoff.json"
 labelled_handoff_prompt="$(_hcom_team_startup_facts "$fixture_dir/project" tsk_A_B '{"ok":true,"data":{"id":"tsk_A_B","title":"Selected task"}}')"
@@ -1181,10 +1169,6 @@ mismatched_record_prompt="$(_hcom_team_startup_facts "$fixture_dir/project" tsk_
 [[ "$mismatched_record_prompt" == *$'Task record for tsk_A_B:\nMissing: the task record could not be read.'* ]] || fail 'startup facts accepted a task record for another task'
 
 # A handoff or status that cannot be read is named in the prompt instead of left out.
-export HCOM_FIXTURE_PROJECT_CONTEXT_FAIL=1
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'plain continue with unreadable startup facts'
-[[ "$launched_orchestrator_prompt" == *'Missing: the project handoff could not be read.'* ]] || fail 'plain continue hid the failed project handoff'
-unset HCOM_FIXTURE_PROJECT_CONTEXT_FAIL
 
 # Give tsk_A_B its recorded checkout back for the named continue, then hide it again.
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B.old" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B"

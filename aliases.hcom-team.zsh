@@ -313,7 +313,7 @@ _hcom_team_continuation_prompt() {
 					print -r -- "$start_command"
 				fi
 			else
-				print -r -- "Continue with the next ready work, using the project handoff and Git status in this prompt."
+				print -r -- "Continue with the next ready work, using the task record, task handoff, and Git status in this prompt."
 				if (( task_needs_start )); then
 					print -r -- "Start the selected task. If it has no chunks, plan them with the \`project-plan-task\` skill. Review all its chunks, planned or existing, with the \`project-review-task\` skill and fix any that fail. Present the chunk plan to the human for approval before dispatching implementation."
 				fi
@@ -373,13 +373,9 @@ _hcom_team_startup_facts() {
 		print -r -- ''
 
 		print -r -- "Task handoff for ${selected_task_id}:"
-		_hcom_team_print_handoff "$working_directory" task "$selected_task_id"
+		_hcom_team_print_handoff "$working_directory" "$selected_task_id"
 		print -r -- ''
 	fi
-
-	print -r -- 'Project handoff:'
-	_hcom_team_print_handoff "$working_directory" project
-	print -r -- ''
 
 	print -r -- "Git status for ${working_directory}:"
 	if git_changes="$(git -C "$working_directory" status --short 2>/dev/null)"; then
@@ -434,22 +430,15 @@ _hcom_team_print_task_record() {
 #
 # @param  {string}  working_directory
 #     Checkout whose handoff to read.
-# @param  {string}  kind
-#     Which handoff to read: task or project.
 # @param  {string}  task_id
-#     Task to read when kind is task.
+#     Task whose handoff to read.
 _hcom_team_print_handoff() {
 	local working_directory="$1"  # Checkout containing the handoff.
-	local kind="$2"  # Handoff kind used for the command and missing-data line.
-	local task_id="${3:-}"  # Selected task for a task handoff.
+	local task_id="$2"  # Selected task for the handoff.
 	local handoff  # Full handoff response.
 	local labelled_fields  # Nonempty handoff fields formatted for the prompt.
-	local -a task_args  # Task selector, empty for the project handoff.
 
-	if [[ "$kind" == task ]]; then
-		task_args=(--task "$task_id")
-	fi
-	if handoff="$(cd "$working_directory" && progress context get "${task_args[@]}" --json 2>/dev/null)" \
+	if handoff="$(cd "$working_directory" && progress context get --task "$task_id" --json 2>/dev/null)" \
 		&& jq -e '.ok == true' >/dev/null 2>&1 <<<"$handoff"; then
 		if ! labelled_fields="$(jq -r '.data // {} | [
 			["Current goal", .current_goal],
@@ -460,14 +449,14 @@ _hcom_team_print_handoff() {
 			["Stop marker", .stop_marker]
 		] | .[] | select(.[1] != null and .[1] != "" and .[1] != []) |
 		"\(.[0]): \(.[1] | if type == "array" then join(", ") else tostring end | gsub("\n"; "\n  "))"' <<<"$handoff")"; then
-			print -r -- "Missing: the $kind handoff could not be read."
+			print -r -- "Missing: the task handoff could not be read."
 		elif [[ -n "$labelled_fields" ]]; then
 			print -r -- "$labelled_fields"
 		else
-			print -r -- "No $kind handoff saved."
+			print -r -- "No task handoff saved."
 		fi
 	else
-		print -r -- "Missing: the $kind handoff could not be read."
+		print -r -- "Missing: the task handoff could not be read."
 	fi
 }
 
