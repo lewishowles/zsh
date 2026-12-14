@@ -1,67 +1,4 @@
-# Shared hcom role configuration and launchers.
-
-# Clears the former team alias before the team function is loaded.
-if (( $+aliases[team] )); then
-	unalias team
-fi
-
-# Clears the former handoff alias before the handoff function is loaded.
-if (( $+aliases[handoff] )); then
-	unalias handoff
-fi
-
-# Continues the task named by the first argument, otherwise the only in-progress
-# task, or the next ready task when none is in progress. A named parked task is
-# unparked first, then continues only if its new status allows it. A started or
-# blocked task with a saved handoff resumes from it.
-# @desc  Continue an hcom team for a task or the next task, with an optional clipboard note; --force relaunches over a busy pane
-# @cat   hcom
-# @needs agent-quota
-#
-# @param  {string}  ...
-#     An optional task ID followed by the team continue options. --force
-#     relaunches in a saved pane that looks busy; check the pane is at a shell
-#     prompt first, or the command is typed into the running agent.
-cont:hcom() {
-	if [[ $# -gt 0 && "$1" != -* ]]; then
-		_hcom_launch_team cont:hcom orchestrator reviewer implementer scout continue --task "$1" "${@:2}"
-		return
-	fi
-
-	_hcom_launch_team cont:hcom orchestrator reviewer implementer scout continue "$@"
-}
-# Starts a team from messages copied out of a stopped team's session, for the
-# task named by the first argument when one is given.
-# @desc  Hand over an hcom team from copied messages, optionally for a named task
-# @cat   hcom
-# @needs agent-quota
-#
-# @param  {string}  ...
-#     An optional task ID followed by the team handoff options.
-handoff() {
-	if [[ $# -gt 0 && "$1" != -* ]]; then
-		_hcom_launch_team handoff orchestrator reviewer implementer scout handoff --task "$1" "${@:2}"
-		return
-	fi
-
-	_hcom_launch_team handoff orchestrator reviewer implementer scout handoff "$@"
-}
-# @desc  Start the Orchestrator hcom role on the account with more quota headroom; --task <id> joins that task's team
-# @cat   hcom
-# @needs agent-quota
-alias ho="orchestrator"
-# @desc  Start the Reviewer hcom role on the account with more quota headroom; --task <id> joins that task's team
-# @cat   hcom
-# @needs agent-quota
-alias hr="reviewer"
-# @desc  Start the Implementer hcom role on the account with more quota headroom; --task <id> joins that task's team
-# @cat   hcom
-# @needs agent-quota
-alias hi="implementer"
-# @desc  Start the Scout hcom role on the account with more quota headroom; --task <id> joins that task's team
-# @cat   hcom
-# @needs agent-quota
-alias hs="scout"
+# Shared HCOM role configuration and launchers.
 
 # Role configuration fields: tool|tag|model|role_file|thinking.
 # role_file may list several files, separated by commas with no spaces.
@@ -83,7 +20,7 @@ typeset -A HCOM_ROLE_CONFIG=(
 
 # Launches a role using its shared hcom configuration. With --task, or when the
 # launch folder is a task's registered Progress worktree, the role joins that
-# task's team in its worktree, the same team that team continue --task starts.
+# task's team in its worktree.
 # A team label that is already set wins over the worktree folder, but not over --task.
 #
 # Call it as <role> [directory] [prompt] or <role> --task <id> [prompt].
@@ -200,7 +137,7 @@ _hcom_launch_configured_role() {
 		--initial-prompt "$initial_prompt"
 	)
 
-	# A task team's settings go in the launched role's environment, as team continue passes them.
+	# A task team's settings go in the launched role's environment.
 	# Without a task, the role keeps whatever team settings the shell already has.
 	if [[ -n "$task_id" ]]; then
 		HCOM_TEAM_PROJECT_TAG="$team_project_tag" HCOM_TEAM_LABEL="$team_label" _hcom_launch_role "${launch_arguments[@]}"

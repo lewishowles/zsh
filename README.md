@@ -183,8 +183,8 @@ Reports:
 | `aliases.discovery.zsh`    | `alias:list`, `alias:find` and `docs:generate` for browsing commands and maintaining this README.                             |
 | `aliases.doctor.zsh`       | The `zsh:doctor` health check.                                                                                                |
 | `aliases.hcom-core.zsh`    | Shared HCOM launch helpers, role prompts and tag resolution.                                                                  |
-| `aliases.hcom-team.zsh`    | Rex team layout and configured HCOM role launchers.                                                                           |
-| `aliases.hcom-team-placement.zsh` | Rex team session placement and tab names.                                                                        |
+| `aliases.hcom-team.zsh`    | Team reset and progress task cleanup.                                                                                         |
+| `aliases.hcom-team-placement.zsh` | Holds no functions for now.                                                                                      |
 | `aliases.hcom-learn.zsh`   | Source-learning learner and Scout launchers.                                                                                  |
 | `aliases.hcom-plan.zsh`    | HCOM plan-review launchers and planning-peer prompts.                                                                         |
 | `aliases.hcom-session.zsh` | HCOM agent resolution and stopped-agent session commands.                                                                     |
@@ -212,16 +212,14 @@ alias my:command="..."
 The pre-commit hook regenerates the command table automatically before each commit.
 
 ## Commands
-
-Run `cont:hcom` or `handoff` from inside Rex to put each team in a tab of an existing Rex session. A free launcher tab is used unless another session has the repository's name. Otherwise, a new tab opens in the repository session when one exists, or in the current session. A session is named after the repository only when the team's pane is the only one in it. Each team tab uses a short task name or `Team` when there is no task. A team without a task follows the same tab placement and refuses if its role tags are already live. The orchestrator takes the left two thirds, with the implementer, reviewer and scout stacked on the right. Continuing the same task focuses its saved tab when every role pane is at a shell prompt. When the orchestrator exits, the other three agents stop and all four panes stay open at shell prompts. After changing these shell functions, open a new Rex tab so it loads the new versions.
 <!-- commands:start -->
 
 ### agent
 
 | Command | Parameters | Description |
 | --- | --- | --- |
-| `acct1` |  | Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 cont:hcom) |
-| `acct2` |  | Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 cont:hcom) |
+| `acct1` |  | Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 orchestrator) |
+| `acct2` |  | Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 orchestrator) |
 | `agents` |  | Open the current AGENTS.md file |
 | `claude` |  | Run Claude in auto-mode on the account with more quota headroom |
 | `codex` |  | Run Codex on the account with more quota headroom |
@@ -272,12 +270,6 @@ Run `cont:hcom` or `handoff` from inside Rex to put each team in a tab of an exi
 | Command | Parameters | Description |
 | --- | --- | --- |
 | `agent:resume` |  | Resume a stopped hcom agent by name (hcom r already replays its stored model/tag/role prompt) |
-| `cont:hcom` |  | Continue an hcom team for a task or the next task, with an optional clipboard note; --force relaunches over a busy pane |
-| `handoff` |  | Hand over an hcom team from copied messages, optionally for a named task |
-| `hi` |  | Start the Implementer hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `ho` |  | Start the Orchestrator hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `hr` |  | Start the Reviewer hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `hs` |  | Start the Scout hcom role on the account with more quota headroom; --task <id> joins that task's team |
 | `implementer` |  | Start the Implementer hcom role on the account with more quota headroom; --task <id> joins that task's team |
 | `implementer:claude` |  | Start the Claude Implementer hcom role on the account with more quota headroom; --task <id> joins that task's team |
 | `insights` | <report-path> | Start the complete hcom insights review of a given report file in five Rex panes |
