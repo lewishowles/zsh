@@ -76,71 +76,6 @@ _hcom_read_task_team() {
 	reply=("$checkout_tag" "$task_slug" "$task_status" "$task_json")
 }
 
-# Finds an unfinished quick task for a label, returning its ID or an empty string in reply.
-# Prints the Progress error and returns 1 when listing fails.
-#
-# @param  {string}  command_name
-#     The public command shown when Progress fails.
-# @param  {string}  working_directory
-#     Directory Progress uses to find the project.
-# @param  {string}  team_label
-#     Validated label used in the quick task's slug.
-_hcom_find_quick_task() {
-	local command_name="$1"  # Public command named in error messages.
-	local working_directory="$2"  # Directory Progress uses to find the project.
-	local team_label="$3"  # Label shared by the team and quick task.
-	local task_slug="quick-$team_label"  # Slug used for repeat launches and close-out.
-	local tasks_json  # All project tasks, including finished ones.
-	local progress_message  # Error returned by Progress.
-
-	if ! tasks_json="$(cd "$working_directory" && progress task list --all --json 2>/dev/null)" || ! jq -e '.ok == true and (.data.items | type == "array")' >/dev/null 2>&1 <<<"$tasks_json"; then
-		progress_message="$(jq -r '.error.message // empty' <<<"$tasks_json" 2>/dev/null)"
-		_hcom_command_error "$command_name" '' "${progress_message:-could not list tasks in $working_directory.}"
-		return 1
-	fi
-
-	reply=("$(jq -r --arg slug "$task_slug" '[.data.items[] | select(.slug == $slug and .status != "done") | .id][0] // empty' <<<"$tasks_json")")
-}
-
-# Finds an unfinished quick task for a label or creates one. Sets reply to the
-# task ID, then 1 if this call created the task or 0 if it already existed.
-# Prints the Progress error and returns 1 when listing or adding fails.
-#
-# @param  {string}  command_name
-#     The public command shown when Progress fails.
-# @param  {string}  working_directory
-#     Directory Progress uses to find the project.
-# @param  {string}  team_label
-#     Validated label used in the quick task's slug and title.
-# @param  {string}  initial_prompt
-#     The human's note, used as the task overview when supplied.
-_hcom_find_or_create_quick_task() {
-	local command_name="$1"  # Public command named in error messages.
-	local working_directory="$2"  # Directory Progress uses to find the project.
-	local team_label="$3"  # Label shared by the team and quick task.
-	local initial_prompt="$4"  # The human's note for the task overview.
-	local task_slug="quick-$team_label"  # Slug that repeat launches with the same label look up.
-	local task_id  # ID of an unfinished matching task or the new task.
-	local added_json  # Progress response for task creation.
-	local progress_message  # Error returned by Progress.
-	local task_created=0  # Whether this launch added the quick task.
-
-	_hcom_find_quick_task "$command_name" "$working_directory" "$team_label" || return 1
-	task_id="${reply[1]}"
-	if [[ -z "$task_id" ]]; then
-		if ! added_json="$(cd "$working_directory" && progress task add --slug "$task_slug" --title "Quick: $team_label" --overview "${initial_prompt:-Quick work for $team_label.}" --done-when 'The human says this quick work is done.' --json 2>/dev/null)" || ! jq -e '.ok == true and (.data.id | type == "string") and (.data.id | length > 0)' >/dev/null 2>&1 <<<"$added_json"; then
-			progress_message="$(jq -r '.error.message // empty' <<<"$added_json" 2>/dev/null)"
-			_hcom_command_error "$command_name" '' "${progress_message:-could not create quick task $task_slug.}"
-			return 1
-		fi
-
-		task_id="$(jq -r '.data.id' <<<"$added_json")"
-		task_created=1
-	fi
-
-	reply=("$task_id" "$task_created")
-}
-
 # Checks a Progress worktree response for a task and sets reply to the
 # checkout's folder when that folder exists.
 #
@@ -218,30 +153,6 @@ _hcom_get_launch_checkout() {
 		2) reply=("") ;;
 		*) return 1 ;;
 	esac
-}
-
-# Stops agents for exact team tags, ignoring agents that are already stopped.
-#
-# Returns the exit status of the last failed `hcom kill`, or 0 when every tag
-# stopped cleanly, so a partial cleanup is not reported as success.
-#
-# @param  {string}  team_tags
-#     Pipe-separated exact hcom tags to stop.
-_hcom_stop_team_tags() {
-	local team_tags="$1"  # Pipe-separated exact tags for the team to stop.
-	local kill_status=0  # Exit status of the last failed `hcom kill`.
-	local tag  # Current exact tag passed to hcom kill.
-	local -a exact_tags  # Exact tags split from the pipe-separated input.
-
-	exact_tags=("${(@s:|:)team_tags}")
-
-	for tag in "${exact_tags[@]}"; do
-		if [[ -n "$tag" ]]; then
-			command hcom kill "tag:$tag" >/dev/null 2>&1 || kill_status=$?
-		fi
-	done
-
-	return "$kill_status"
 }
 
 # Clears all stored state for the active team in the launching shell.
@@ -520,17 +431,13 @@ _hcom_refuse_original_checkout_clashes() {
 # exits, the three teammates stop, its active scope is cleared, and all four
 # panes stay open at a shell prompt.
 #
-# A team label with no mode and no task finds or creates the label's quick task
-# and launches the team for that task instead.
-#
 # Prints a labelled start notice when a team label is supplied. Validation,
 # pane-launch, and both-providers-exhausted failures return non-zero. The
 # function saves a task team's session ID for relaunch from any shell. The
 # orchestrator pane owns the active team scope while its agent runs.
 #
 # @param  {string}  command_name
-#     The public command named in errors. team:codex and team:claude start a
-#     one-provider team; any other command starts the mixed Claude and Codex team.
+#     The public command named in errors.
 # @param  {string}  orchestrator_launcher
 #     Function that starts the orchestrator role.
 # @param  {string}  reviewer_launcher
@@ -549,12 +456,6 @@ _hcom_launch_team() {
 	local implementer_launcher="$4"  # Launcher for the implementer pane.
 	local scout_launcher="$5"  # Launcher for the scout pane.
 	shift 5
-	local team_provider  # Mixed team, or the sole provider named by a provider-specific team command.
-	case "$command_name" in
-		team:codex) team_provider=codex ;;
-		team:claude) team_provider=claude ;;
-		*) team_provider=mixed ;;
-	esac
 
 	# Team settings parsed from argv; copied out of `reply` before the next helper call.
 	_hcom_parse_team_args "$command_name" "$@" || return 1
@@ -581,7 +482,7 @@ _hcom_launch_team() {
 	local git_changes  # Git's short status for a ready default task.
 	local checkout_json  # Progress response when creating a managed checkout.
 	local picker_chosen=0  # Whether a task was chosen from the interactive picker.
-	local -a chosen_task_args  # Arguments that relaunch the team on a picked or quick task, as cont:hcom <task-id> --yes would.
+	local -a chosen_task_args  # Arguments that relaunch the team on a picked task, as cont:hcom <task-id> --yes would.
 
 	# An explicit task is checked first so an unknown ID keeps its useful error.
 	if [[ -n "$requested_task_id" ]]; then
@@ -591,19 +492,6 @@ _hcom_launch_team() {
 	if [[ -z "${REX_SESSION:-}" ]]; then
 		_hcom_command_error "$command_name" 'open Rex to start a team.'
 		return 1
-	fi
-
-	if [[ -n "$team_label" && -z "$launch_mode" && -z "$requested_task_id" ]]; then
-		_hcom_find_or_create_quick_task "$command_name" "$team_scope_directory" "$team_label" "$initial_prompt" || return 1
-		# Whether this launch created the quick task. The relaunch below reads it
-		# as a local rather than an environment variable, so agent panes never inherit it.
-		local quick_task_created="${reply[2]}"
-		chosen_task_args=(continue --task "${reply[1]}" --dir "$team_scope_directory" --yes)
-		if [[ -n "$initial_prompt" ]]; then
-			chosen_task_args+=(--forwarded-message "$initial_prompt")
-		fi
-		_hcom_launch_team "$command_name" "$orchestrator_launcher" "$reviewer_launcher" "$implementer_launcher" "$scout_launcher" "${chosen_task_args[@]}"
-		return $?
 	fi
 
 	if [[ -n "$requested_task_id" ]]; then
@@ -774,9 +662,9 @@ _hcom_launch_team() {
 		fi
 	fi
 
-	# A quick task created by the launch that called this one gets no continuation
-	# prompt, so the orchestrator receives only the human's launch note.
-	if [[ -n "$launch_mode" && "${quick_task_created:-0}" != 1 ]]; then
+	# A launch without a continuation mode gets no continuation prompt, so the
+	# orchestrator receives only the human's launch note.
+	if [[ -n "$launch_mode" ]]; then
 		local continuation_prompt  # Generated instruction for the selected continuation mode.
 		local startup_facts  # Current handoffs and status for the checkout the team will use.
 		continuation_prompt="$(_hcom_team_continuation_prompt "$command_name" "$launch_mode" "$continuation_task_needs_start" "$resume_task_id" "$selected_task_id" "$team_scope_directory")" || return 1
@@ -799,40 +687,19 @@ _hcom_launch_team() {
 	local allocation_mode=forced
 	if [[ -z "${CLAUDE_CONFIG_DIR:-}" && -z "${CODEX_HOME:-}" ]]; then
 		allocation_mode=auto
-		case "$team_provider" in
-			mixed)
-				if ! claude_allocation="$(_hcom_quota_allocate "$command_name" claude)"; then
-					failed_providers+=(claude)
-				fi
-				if ! codex_allocation="$(_hcom_quota_allocate "$command_name" codex)"; then
-					failed_providers+=(codex)
-				fi
-				claude_accounts=(${=claude_allocation})
-				codex_accounts=(${=codex_allocation})
-				;;
-			codex)
-				if ! codex_allocation="$(_hcom_quota_allocate "$command_name" codex)"; then
-					failed_providers+=(codex)
-				fi
-				codex_accounts=(${=codex_allocation})
-				;;
-			claude)
-				if ! claude_allocation="$(_hcom_quota_allocate "$command_name" claude)"; then
-					failed_providers+=(claude)
-				fi
-				claude_accounts=(${=claude_allocation})
-				;;
-		esac
+		if ! claude_allocation="$(_hcom_quota_allocate "$command_name" claude)"; then
+			failed_providers+=(claude)
+		fi
+		if ! codex_allocation="$(_hcom_quota_allocate "$command_name" codex)"; then
+			failed_providers+=(codex)
+		fi
+		claude_accounts=(${=claude_allocation})
+		codex_accounts=(${=codex_allocation})
 	fi
 
 	# Each role carries its provider alongside its account number, because the
 	# same number means a different config directory for Claude and for Codex.
-	# Only the mixed team chooses providers here; team:claude and
-	# team:codex were asked for one provider and keep it throughout, but
-	# they still take that provider's allocated pair. A provider with both
-	# accounts spent has none left for either of its two roles, so the mixed
-	# team moves all four roles to the provider that still has headroom. A
-	# single-provider team has nowhere to move, so it warns and launches.
+	# Move all roles to the provider that still has headroom when one is exhausted.
 	local reviewer_account=""  # Account number for the reviewer pane, within its provider.
 	local implementer_account=""  # Account number for the implementer pane, within its provider.
 	local scout_account=""  # Account number for the scout pane, within its provider.
@@ -847,52 +714,14 @@ _hcom_launch_team() {
 	# reviewer takes the lighter one, in every branch below. When one provider carries all
 	# four roles, the scout shares the orchestrator's account and the implementer the
 	# reviewer's, so the two costliest roles never share one.
-	if [[ "$team_provider" == mixed ]]; then
-		if (( claude_accounts[3] == 1 && codex_accounts[3] == 1 )); then
-			_hcom_command_error "$command_name" '' 'Claude and Codex' ' are both exhausted; no panes launched.'
-			return 1
-		elif (( codex_accounts[3] == 1 )); then
-			orchestrator_launcher=orchestrator
-			reviewer_launcher=reviewer
-			implementer_launcher=implementer:claude
-			scout_launcher=scout:claude
-			reviewer_account="${claude_accounts[2]:-}"
-			implementer_account="${claude_accounts[2]:-}"
-			scout_account="${claude_accounts[1]:-}"
-			orchestrator_account="${claude_accounts[1]:-}"
-			reviewer_provider=claude
-			implementer_provider=claude
-			scout_provider=claude
-			orchestrator_provider=claude
-		elif (( claude_accounts[3] == 1 )); then
-			orchestrator_launcher=orchestrator:codex
-			reviewer_launcher=reviewer:codex
-			implementer_launcher=implementer
-			scout_launcher=scout
-			reviewer_account="${codex_accounts[2]:-}"
-			implementer_account="${codex_accounts[2]:-}"
-			scout_account="${codex_accounts[1]:-}"
-			orchestrator_account="${codex_accounts[1]:-}"
-			reviewer_provider=codex
-			implementer_provider=codex
-			scout_provider=codex
-			orchestrator_provider=codex
-		else
-			reviewer_account="${claude_accounts[2]:-}"
-			implementer_account="${codex_accounts[1]:-}"
-			scout_account="${codex_accounts[2]:-}"
-			orchestrator_account="${claude_accounts[1]:-}"
-		fi
-	elif [[ "$team_provider" == codex ]]; then
-		reviewer_account="${codex_accounts[2]:-}"
-		implementer_account="${codex_accounts[2]:-}"
-		scout_account="${codex_accounts[1]:-}"
-		orchestrator_account="${codex_accounts[1]:-}"
-		reviewer_provider=codex
-		implementer_provider=codex
-		scout_provider=codex
-		orchestrator_provider=codex
-	elif [[ "$team_provider" == claude ]]; then
+	if (( claude_accounts[3] == 1 && codex_accounts[3] == 1 )); then
+		_hcom_command_error "$command_name" '' 'Claude and Codex' ' are both exhausted; no panes launched.'
+		return 1
+	elif (( codex_accounts[3] == 1 )); then
+		orchestrator_launcher=orchestrator
+		reviewer_launcher=reviewer
+		implementer_launcher=implementer:claude
+		scout_launcher=scout:claude
 		reviewer_account="${claude_accounts[2]:-}"
 		implementer_account="${claude_accounts[2]:-}"
 		scout_account="${claude_accounts[1]:-}"
@@ -901,18 +730,30 @@ _hcom_launch_team() {
 		implementer_provider=claude
 		scout_provider=claude
 		orchestrator_provider=claude
+	elif (( claude_accounts[3] == 1 )); then
+		orchestrator_launcher=orchestrator:codex
+		reviewer_launcher=reviewer:codex
+		implementer_launcher=implementer
+		scout_launcher=scout
+		reviewer_account="${codex_accounts[2]:-}"
+		implementer_account="${codex_accounts[2]:-}"
+		scout_account="${codex_accounts[1]:-}"
+		orchestrator_account="${codex_accounts[1]:-}"
+		reviewer_provider=codex
+		implementer_provider=codex
+		scout_provider=codex
+		orchestrator_provider=codex
+	else
+		reviewer_account="${claude_accounts[2]:-}"
+		implementer_account="${codex_accounts[1]:-}"
+		scout_account="${codex_accounts[2]:-}"
+		orchestrator_account="${claude_accounts[1]:-}"
 	fi
 
-	if [[ "$team_provider" == mixed ]]; then
-		if (( codex_accounts[3] == 1 )); then
-			printf '%s: Codex is exhausted; using the Claude team.\n' "$command_name" >&2
-		elif (( claude_accounts[3] == 1 )); then
-			printf '%s: Claude is exhausted; using the Codex team.\n' "$command_name" >&2
-		fi
-	elif [[ "$team_provider" == codex ]] && (( codex_accounts[3] == 1 )); then
-		printf '%s: Codex is exhausted; launching anyway on its two nearly empty accounts.\n' "$command_name" >&2
-	elif [[ "$team_provider" == claude ]] && (( claude_accounts[3] == 1 )); then
-		printf '%s: Claude is exhausted; launching anyway on its two nearly empty accounts.\n' "$command_name" >&2
+	if (( codex_accounts[3] == 1 )); then
+		printf '%s: Codex is exhausted; using the Claude team.\n' "$command_name" >&2
+	elif (( claude_accounts[3] == 1 )); then
+		printf '%s: Claude is exhausted; using the Codex team.\n' "$command_name" >&2
 	fi
 
 	if (( ${#failed_providers} > 0 )); then
@@ -3498,7 +3339,7 @@ _hcom_parse_team_args() {
 				shift 2
 				;;
 			--forwarded-message)
-				# Picker and quick-task relaunches pass the human's note here, so a
+				# Picker relaunches pass the human's note here, so a
 				# note that starts with -- reaches the new team unchanged.
 				if [[ $# -lt 2 ]] || [[ -z "$2" ]]; then
 					_hcom_command_error "$command_name" '' '--forwarded-message' ' requires text.'
@@ -3606,210 +3447,3 @@ _hcom_parse_team_args() {
 	reply=("$launch_mode" "$team_label" "$working_directory" "$initial_prompt" "$skip_confirmation" "$task_id" "$force_relaunch")
 }
 
-# @desc  Start an hcom team or quick task, continue or hand over a task, with an optional clipboard note
-# @cat   hcom
-# @needs agent-quota
-#
-# Usage: team [continue|handover|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes]
-# Without a mode, --team <label> creates or reuses a quick task.
-# If the Orchestrator's window closes before the team stops, find the teammates with hcom list and stop each with hcom kill <name>.
-#
-team() {
-	_hcom_launch_team team orchestrator reviewer implementer scout "$@"
-}
-
-# @desc  Start a Codex hcom team or quick task, continue or hand over a task, with an optional clipboard note
-# @cat   hcom
-# @needs agent-quota
-#
-# Usage: team:codex [continue|handover|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes]
-# Without a mode, --team <label> creates or reuses a quick task.
-# If the Orchestrator's window closes before the team stops, find the teammates with hcom list and stop each with hcom kill <name>.
-#
-team:codex() {
-	_hcom_launch_team team:codex orchestrator:codex reviewer:codex implementer scout "$@"
-}
-
-# @desc  Start a Claude hcom team or quick task, continue or hand over a task, with an optional clipboard note
-# @cat   hcom
-# @needs agent-quota
-#
-# Usage: team:claude [continue|handover|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes]
-# Without a mode, --team <label> creates or reuses a quick task.
-# If the Orchestrator's window closes before the team stops, find the teammates with hcom list and stop each with hcom kill <name>.
-#
-team:claude() {
-	_hcom_launch_team team:claude orchestrator reviewer implementer:claude scout:claude "$@"
-}
-
-# Stops a labelled quick team and marks its quick task done.
-#
-# Refuses before changing anything while the task's checkout has uncommitted or
-# untracked work. A team with nothing running counts as already stopped. When
-# Progress cannot finish merging and removing the checkout, the task stays done
-# and the command prints Progress's reason and retry command, then fails. When
-# the checkout folder was deleted by hand, there is nothing to check, so the
-# task is still completed; any of its commits that never reached the base
-# branch are reported with the merge command, and the command fails.
-#
-# @desc  Stop a labelled quick team and complete its task
-# @cat   hcom
-#
-# Usage: team:done --team <label>
-#
-# @param  {string}  ...
-#     The required --team label for the quick team to finish.
-team:done() {
-	if (( $# != 2 )) || [[ "$1" != --team || -z "$2" || "$2" == --* ]]; then
-		_hcom_command_error team:done 'usage: ' 'team:done --team <label>'
-		return 1
-	fi
-
-	# Label used to find the unfinished quick task.
-	local team_label="$2"
-	local task_id  # Unfinished task matching the quick-team label.
-	local progress_message  # Error returned by Progress.
-	local checkout_path  # Managed checkout for the quick task, when present.
-	local git_changes  # Uncommitted or untracked work in the managed checkout.
-	# Exact stop scope and whether it is active here.
-	local team_tags scope_matches_active
-	local completed_json  # Progress result for completing the quick task.
-	local cleanup_reason cleanup_command unmerged_commits count_error base_branch merge_instruction commit_phrase  # Manual merge details when Progress cannot finish checkout cleanup.
-
-	_hcom_validate_team_label "$team_label" team:done || return 1
-
-	_hcom_find_quick_task team:done "$PWD" "$team_label" || return 1
-	task_id="${reply[1]}"
-	if [[ -z "$task_id" ]]; then
-		_hcom_command_error team:done 'no unfinished quick task for team ' "$team_label" '.'
-		return 1
-	fi
-
-	_hcom_get_launch_checkout team:done "$PWD" "$task_id" 1 || return 1
-	checkout_path="${reply[1]}"
-	if [[ -n "$checkout_path" ]]; then
-		if ! git_changes="$(git -C "$checkout_path" status --porcelain)"; then
-			_hcom_command_error team:done 'could not check Git status in ' "$checkout_path" '.'
-			return 1
-		fi
-		if [[ -n "$git_changes" ]]; then
-			_hcom_command_error team:done 'uncommitted work in ' "$checkout_path" '; commit or discard it before finishing the team.'
-			return 1
-		fi
-	fi
-
-	_hcom_resolve_team_stop_scope team:done "$PWD" "$task_id" || return 1
-	team_tags="${reply[1]}"
-	scope_matches_active="${reply[2]}"
-	_hcom_run_team_stop_cleanup "$team_tags" "$scope_matches_active" || return 1
-
-	if ! completed_json="$(progress task complete "$task_id" --json 2>/dev/null)" || ! jq -e '.ok == true and .data.status == "done"' >/dev/null 2>&1 <<<"$completed_json"; then
-		progress_message="$(jq -r '.error.message // empty' <<<"$completed_json" 2>/dev/null)"
-		_hcom_command_error team:done '' "${progress_message:-could not complete task $task_id.}"
-		return 1
-	fi
-
-	if jq -e '.data.worktree_cleanup.status == "pending"' >/dev/null 2>&1 <<<"$completed_json"; then
-		cleanup_reason="$(jq -r '.data.worktree_cleanup.reason // "unknown reason"' <<<"$completed_json")"
-		cleanup_command="$(jq -r '.data.worktree_cleanup.command // "progress worktree cleanup"' <<<"$completed_json")"
-		_hcom_command_error team:done 'task completed, but checkout cleanup is pending: ' "$cleanup_reason" '. Run: ' "$cleanup_command"
-		return 1
-	fi
-	if jq -e '.data.worktree_cleanup.status == "removed" and ((.data.worktree_cleanup.unmerged_commits // 0) > 0 or ((.data.worktree_cleanup.count_error // "") | length > 0))' >/dev/null 2>&1 <<<"$completed_json"; then
-		unmerged_commits="$(jq -r '.data.worktree_cleanup.unmerged_commits // 0' <<<"$completed_json")"
-		count_error="$(jq -r '.data.worktree_cleanup.count_error // empty' <<<"$completed_json")"
-		cleanup_command="$(jq -r '.data.worktree_cleanup.command' <<<"$completed_json")"
-		base_branch="$(jq -r '.data.worktree_cleanup.base_branch // empty' <<<"$completed_json")"
-		if [[ -n "$base_branch" ]]; then
-			merge_instruction="Run from a checkout of $base_branch: "
-		else
-			merge_instruction="Find the task's base branch checkout, then run: "
-		fi
-		if [[ -n "$count_error" ]]; then
-			_hcom_command_error team:done 'task completed, but could not count unmerged commits: ' "$count_error" '. ' "$merge_instruction" "$cleanup_command"
-		else
-			if [[ "$unmerged_commits" == 1 ]]; then
-				commit_phrase='commit was'
-			else
-				commit_phrase='commits were'
-			fi
-			_hcom_command_error team:done 'task completed, but ' "$unmerged_commits" ' ' "$commit_phrase" ' not merged. ' "$merge_instruction" "$cleanup_command"
-		fi
-		return 1
-	fi
-
-	printf 'Completed quick team %s (task %s).\n' "$team_label" "$task_id"
-}
-
-# Resolves the task team that team:done stops.
-#
-# Derives the task's exact tags and records whether its scope matches the
-# stored team, so its stored state can be cleared.
-# Sets `reply` to the team tags and scope-matches-active flag. Returns non-zero on
-# a directory, task, or tag-resolution failure.
-#
-# @param  {string}  command_name
-#     The public command shown in stop-scope errors.
-# @param  {string}  working_directory
-#     Project directory where the task is recorded.
-# @param  {string}  task_id
-#     Task ID used to recover the project and task address.
-_hcom_resolve_team_stop_scope() {
-	# Public command responsible for the stop.
-	local command_name="$1"
-	# Project directory where the task is recorded.
-	local working_directory="$2"
-	# Task ID used to derive the team address.
-	local task_id="$3"
-	# Main checkout folder tag for the task team.
-	local team_project_tag=""
-	# Label derived from the task.
-	local team_label=""
-	# Exact tags resolved for the requested stop scope.
-	local team_tags=""
-	# Whether the task scope matches stored directory and label, so its stored state can be cleared too.
-	local scope_matches_active=0
-
-	if [[ ! -d "$working_directory" ]]; then
-		_hcom_command_error "$command_name" 'working directory not found: ' "$working_directory"
-		return 1
-	fi
-
-	_hcom_read_task_team "$command_name" "$working_directory" "$task_id" || return 1
-	team_project_tag="${reply[1]}"
-	team_label="${reply[2]}"
-	team_tags="$(HCOM_TEAM_PROJECT_TAG="$team_project_tag" _hcom_team_tags "$command_name" "$working_directory" "$team_label")" || return 1
-
-	if [[ -n "${HCOM_ACTIVE_TEAM_DIRECTORY:-}" ]] && [[ "${working_directory:A}" = "${HCOM_ACTIVE_TEAM_DIRECTORY:A}" ]] && [[ "$team_label" = "${HCOM_ACTIVE_TEAM_LABEL:-}" ]]; then
-		scope_matches_active=1
-	fi
-
-	reply=("$team_tags" "$scope_matches_active")
-}
-
-# Stops the team's agents and clears the stored scope.
-#
-# Every step runs even when an earlier one fails. The stored team scope is
-# cleared only when the task scope matches it.
-# Stopping agents is best-effort: `hcom kill` reports a non-zero status when
-# no agent matches the tag, which is the normal case for a repeat stop, so
-# that status is not propagated. Returns the scope-clearing status.
-#
-# @param  {string}  team_tags
-#     Pipe-separated exact role tags to stop.
-# @param  {string}  scope_matches_active
-#     1 when the task scope matches the stored team.
-_hcom_run_team_stop_cleanup() {
-	local team_tags="$1"  # Pipe-separated exact role tags to stop.
-	local scope_matches_active="$2"  # Whether the task scope matches the stored team.
-
-	# Best-effort: a repeat stop finds no agents and `hcom kill` returns non-zero,
-	# which must not fail an otherwise clean stop.
-	_hcom_stop_team_tags "$team_tags"
-
-	if (( scope_matches_active == 1 )); then
-		_hcom_clear_team_scope || return $?
-	fi
-
-	return 0
-}

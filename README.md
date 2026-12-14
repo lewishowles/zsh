@@ -213,15 +213,15 @@ The pre-commit hook regenerates the command table automatically before each comm
 
 ## Commands
 
-Run `team` or `cont:hcom` from inside Rex to put each team in a tab of an existing Rex session. A free launcher tab is used unless another session has the repository's name. Otherwise, a new tab opens in the repository session when one exists, or in the current session. A session is named after the repository only when the team's pane is the only one in it. Each team tab uses a short task name or `Team` when there is no task. The orchestrator takes the left two thirds, with the implementer, reviewer and scout stacked on the right. Continuing the same task focuses its saved tab when every role pane is at a shell prompt. A team without a task follows the same tab placement and refuses if its role tags are already live. When the orchestrator exits, the other three agents stop and all four panes stay open at shell prompts. After changing these shell functions, open a new Rex tab so it loads the new versions.
+Run `cont:hcom` or `handoff` from inside Rex to put each team in a tab of an existing Rex session. A free launcher tab is used unless another session has the repository's name. Otherwise, a new tab opens in the repository session when one exists, or in the current session. A session is named after the repository only when the team's pane is the only one in it. Each team tab uses a short task name or `Team` when there is no task. A team without a task follows the same tab placement and refuses if its role tags are already live. The orchestrator takes the left two thirds, with the implementer, reviewer and scout stacked on the right. Continuing the same task focuses its saved tab when every role pane is at a shell prompt. When the orchestrator exits, the other three agents stop and all four panes stay open at shell prompts. After changing these shell functions, open a new Rex tab so it loads the new versions.
 <!-- commands:start -->
 
 ### agent
 
 | Command | Parameters | Description |
 | --- | --- | --- |
-| `acct1` |  | Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 team) |
-| `acct2` |  | Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 team) |
+| `acct1` |  | Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 cont:hcom) |
+| `acct2` |  | Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 cont:hcom) |
 | `agents` |  | Open the current AGENTS.md file |
 | `claude` |  | Run Claude in auto-mode on the account with more quota headroom |
 | `codex` |  | Run Codex on the account with more quota headroom |
@@ -295,11 +295,7 @@ Run `team` or `cont:hcom` from inside Rex to put each team in a tab of an existi
 | `reviewer:codex` |  | Start the Codex Reviewer hcom role on the account with more quota headroom; --task <id> joins that task's team |
 | `scout` |  | Start the Scout hcom role on the account with more quota headroom; --task <id> joins that task's team |
 | `scout:claude` |  | Start the Claude Scout hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `team` | [continue\|handover\|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes] | Start an hcom team or quick task, continue or hand over a task, with an optional clipboard note |
 | `team-reset` | scout\|implementer\|reviewer\|all | Restart teammates in their Rex panes, switching accounts or agents when usage runs low |
-| `team:claude` | [continue\|handover\|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes] | Start a Claude hcom team or quick task, continue or hand over a task, with an optional clipboard note |
-| `team:codex` | [continue\|handover\|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes] | Start a Codex hcom team or quick task, continue or hand over a task, with an optional clipboard note |
-| `team:done` | --team <label> | Stop a labelled quick team and complete its task |
 
 ### node
 

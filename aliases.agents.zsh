@@ -11,7 +11,7 @@ export EDITOR="$VISUAL"
 # @needs agent-quota
 #
 # Runs Codex on whichever of the two accounts has more quota headroom, matching what
-# team gives its orchestrator. A session with a single role is doing the orchestrator's
+# cont:hcom gives its orchestrator. A session with a single role is doing the orchestrator's
 # job, which is the heavier of the two roles the allocator assigns.
 #
 # An account already chosen by hand, through acct2 or an inherited CODEX_HOME, is left
@@ -40,7 +40,7 @@ codex() {
 # @needs agent-quota
 #
 # Runs Claude in auto-mode on whichever of the two accounts has more quota headroom, matching
-# what team gives its orchestrator. A session with a single role is doing the
+# what cont:hcom gives its orchestrator. A session with a single role is doing the
 # orchestrator's job, which is the heavier of the two roles the allocator assigns.
 #
 # An account already chosen by hand, through acct2 or an inherited CLAUDE_CONFIG_DIR, is left
@@ -67,12 +67,12 @@ claude() {
 		command claude --permission-mode auto "$@"
 	fi
 }
-# @desc  Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 team)
+# @desc  Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 cont:hcom)
 # @cat   agent
 acct2() {
 	# "$@" bypasses alias expansion (aliases only expand in command
-	# position while a line is parsed), so short aliases like `team` or
-	# `ho` would otherwise silently fall through or drop their flags.
+	# position while a line is parsed), so short aliases like `ho` or
+	# `hi` would otherwise silently fall through or drop their flags.
 	# Expand one level of alias manually before dispatching.
 	local head="$1"
 	shift
@@ -87,7 +87,7 @@ acct2() {
 	CLAUDE_CONFIG_DIR="$HOME/.claude-2" CODEX_HOME="$HOME/.codex-2" HCOM_ACCOUNT=2 "$@"
 }
 
-# @desc  Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 team)
+# @desc  Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 cont:hcom)
 # @cat   agent
 #
 # Naming the default account's directories stops the launchers from picking an account by

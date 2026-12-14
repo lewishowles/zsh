@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # Checks task addresses, checkout selection, refusal before pane creation,
-# relaunch replacement, task-team isolation, and stop targeting.
+# task-team isolation, reset, and cleanup.
 
 setopt errexit nounset pipefail
 
@@ -10,7 +10,7 @@ unset HCOM_TEAM_LABEL HCOM_TEAM_PROJECT_TAG
 repo_root="${0:A:h:h}"  # Repository containing the alias files under test.
 fixture_dir="$(mktemp -d)"  # Isolated command stubs and agent-list data.
 trap 'rm -rf "$fixture_dir"' EXIT
-mkdir -p "$fixture_dir/bin" "$fixture_dir/Agents" "$fixture_dir/project" "$fixture_dir/worktree-state" "$fixture_dir/tsk_A__B" "$fixture_dir/tsk_a_B" "$fixture_dir/tsk_A_-B" "$fixture_dir/tsk_parked" "$fixture_dir/tsk_quick"
+mkdir -p "$fixture_dir/bin" "$fixture_dir/Agents" "$fixture_dir/project" "$fixture_dir/worktree-state" "$fixture_dir/tsk_A__B" "$fixture_dir/tsk_a_B" "$fixture_dir/tsk_A_-B" "$fixture_dir/tsk_parked"
 
 # Fails with a focused assertion message.
 #
@@ -55,43 +55,7 @@ if [[ "$1" == task && "$2" == list && "$3" == --all && "$4" == --json ]]; then
 		print -r -- '{"ok":true,"data":{"items":[{"id":"tsk_a_B","title":"Other task","status":"in-progress","position":1},{"id":"tsk_A-B","title":"Earlier ready task","status":"ready","position":2},{"id":"tsk_A_B","title":"First task","status":"in-progress","position":3},{"id":"tsk_ready_two","title":"Second ready task","status":"ready","position":4},{"id":"tsk_done","title":"Finished task","status":"done","position":5}]}}'
 		exit 0
 	fi
-	print -r -- "task list --all" >> "$HCOM_FIXTURE_QUICK_CALLS"
-	case "${HCOM_FIXTURE_QUICK_STATE:-new}" in
-		unfinished) print -r -- '{"ok":true,"data":{"items":[{"id":"tsk_quick","slug":"quick-blue","status":"in-progress"}]}}' ;;
-		ready) print -r -- '{"ok":true,"data":{"items":[{"id":"tsk_quick","slug":"quick-blue","status":"ready"}]}}' ;;
-		finished) print -r -- '{"ok":true,"data":{"items":[{"id":"tsk_old_quick","slug":"quick-blue","status":"done"}]}}' ;;
-		list-error) print -r -- '{"ok":false,"error":{"message":"task list unavailable"}}'; exit 1 ;;
-		*) print -r -- '{"ok":true,"data":{"items":[]}}' ;;
-	esac
-	exit 0
-fi
-if [[ "$1" == task && "$2" == add ]]; then
-	print -r -- "task add $*" >> "$HCOM_FIXTURE_QUICK_CALLS"
-	if [[ "${HCOM_FIXTURE_QUICK_ADD_ERROR:-0}" == 1 ]]; then
-		print -r -- '{"ok":false,"error":{"message":"task slug already exists"}}'
-		exit 1
-	fi
-	print -r -- '{"ok":true,"data":{"id":"tsk_quick"}}'
-	exit 0
-fi
-if [[ "$1" == task && "$2" == complete && "$4" == --json ]]; then
-	print -r -- "$3" >> "$HCOM_FIXTURE_COMPLETE_CALLS"
-	if [[ "${HCOM_FIXTURE_COMPLETE_ERROR:-0}" == 1 ]]; then
-		print -r -- '{"ok":false,"error":{"message":"task completion failed"}}'
-		exit 1
-	elif [[ "${HCOM_FIXTURE_COMPLETE_REMOVED:-0}" == 1 ]]; then
-		if [[ "${HCOM_FIXTURE_UNMERGED_COMMITS:-0}" != 0 ]]; then
-			print -r -- "{\"ok\":true,\"data\":{\"status\":\"done\",\"worktree_cleanup\":{\"status\":\"removed\",\"reason\":\"folder already gone\",\"unmerged_commits\":${HCOM_FIXTURE_UNMERGED_COMMITS},\"base_branch\":\"${HCOM_FIXTURE_BASE_BRANCH-main}\",\"command\":\"git merge quick-blue\"}}}"
-		elif [[ "${HCOM_FIXTURE_COUNT_ERROR:-0}" == 1 ]]; then
-			print -r -- "{\"ok\":true,\"data\":{\"status\":\"done\",\"worktree_cleanup\":{\"status\":\"removed\",\"reason\":\"folder already gone\",\"count_error\":\"could not count commits\",\"base_branch\":\"${HCOM_FIXTURE_BASE_BRANCH-main}\",\"command\":\"git merge quick-blue\"}}}"
-		else
-			print -r -- '{"ok":true,"data":{"status":"done","worktree_cleanup":{"status":"removed","reason":"folder already gone"}}}'
-		fi
-	elif [[ "${HCOM_FIXTURE_COMPLETE_PENDING:-0}" == 1 ]]; then
-		print -r -- '{"ok":true,"data":{"status":"done","worktree_cleanup":{"status":"pending","reason":"rebase conflict","command":"progress worktree cleanup tsk_quick"}}}'
-	else
-		print -r -- '{"ok":true,"data":{"status":"done","worktree_cleanup":{"status":"none"}}}'
-	fi
+	print -r -- '{"ok":true,"data":{"items":[]}}'
 	exit 0
 fi
 if [[ "$1" == task && "$2" == list && "$3" == --status && "$4" == in-progress && "$5" == --all && "$6" == --json ]]; then
@@ -185,7 +149,6 @@ case "$3" in
 	tsk_parked) task_slug=parked-task; task_status=parked; [[ -s "$HCOM_FIXTURE_UNPARK_STATE" ]] && task_status="$(<"$HCOM_FIXTURE_UNPARK_STATE")" ;;
 	tsk_needs_decision) task_slug=decision-task; task_status=needs-decision ;;
 	tsk_done) task_slug=finished-task; task_status=done ;;
-	tsk_quick) task_slug=quick-blue; task_title='Quick: blue'; [[ "${HCOM_FIXTURE_QUICK_STATE:-new}" == unfinished ]] && task_status=in-progress ;;
 	*) print -r -- '{"ok":false}'; exit 1 ;;
 esac
 [[ "$3" == "${HCOM_FIXTURE_FINISHED_TASK_ID:-}" ]] && task_status=done
@@ -352,8 +315,6 @@ chmod +x "$fixture_dir/bin/progress" "$fixture_dir/bin/hcom" "$fixture_dir/bin/g
 export PATH="$fixture_dir/bin:$PATH"
 export HCOM_FIXTURE_AGENTS="$fixture_dir/agents.json"
 export HCOM_FIXTURE_WORKTREE_CALLS="$fixture_dir/worktree-calls"
-export HCOM_FIXTURE_QUICK_CALLS="$fixture_dir/quick-calls"
-export HCOM_FIXTURE_COMPLETE_CALLS="$fixture_dir/complete-calls"
 export HCOM_FIXTURE_GIT_CALLS="$fixture_dir/git-calls"
 export HCOM_FIXTURE_MAIN_CHECKOUT="$fixture_dir/Agents"
 export HCOM_FIXTURE_CONTEXT_CALLS="$fixture_dir/context-calls"
@@ -381,6 +342,22 @@ source "$repo_root/aliases.hcom-roles.zsh"
 source "$repo_root/aliases.hcom-learn.zsh"
 source "$repo_root/aliases.hcom-session.zsh"
 
+# The retained workflows load reset and cleanup without the removed launchers.
+HCOM_FIXTURE_REPO_ROOT="$repo_root" zsh <<'RETAINED'
+source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-core.zsh"
+source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-quota.zsh"
+source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-workflow.zsh"
+source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-team-placement.zsh"
+source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-team.zsh"
+source "$HCOM_FIXTURE_REPO_ROOT/aliases.progress.zsh"
+(( $+functions[team-reset] && $+functions[_hcom_team_cleanup_task] )) || exit 1
+(( ! $+functions[team] && ! $+functions[team:codex] && ! $+functions[team:claude] && ! $+functions[team:done] )) || exit 1
+unset REX_SESSION
+team-reset scout 2> /dev/null && exit 1
+_hcom_team_cleanup_task tsk_without_record || exit 1
+RETAINED
+[[ "$?" == 0 ]] || fail 'retained workflow loading, reset refusal, or cleanup without a record changed'
+
 # A login and lig wrapper lead to a shell whose terminal state decides idleness.
 _hcom_team_pane_is_idle '{"child":{"pid":100},"foreground":{"name":"login"}}' || fail 'idle shell behind login and lig was missed'
 if _hcom_team_pane_is_idle '{"child":{"pid":200},"foreground":{"name":"login"}}'; then
@@ -398,24 +375,25 @@ cli_style_span() {
 	print -r -- "$1"
 }
 
+
 # Preview text for a ready named task.
-named_preview="$(_hcom_preview_team_continuation team "$fixture_dir/project" 1 tsk_A_B)" || fail 'named task preview builds'
+named_preview="$(_hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1 tsk_A_B)" || fail 'named task preview builds'
 [[ "$named_preview" == *'Task     Selected task'* && "$named_preview" == *'         ready · Fixture · updated '*'ago'* && "$named_preview" == *'Overview Choose the next fixture task.'* && "$named_preview" == *'Chunks   Not planned yet.'* && "$named_preview" == *'Task: tsk_A_B'* ]] || fail 'named preview omits task status or purpose'
 [[ "$named_preview" != *'Next     '* ]] || fail 'named preview shows a next step without a handoff'
 [[ "$named_preview" != *'Fixture task'* ]] || fail 'named preview shows the default task'
 # Preview text for a started named task with an active chunk.
-started_preview="$(_hcom_preview_team_continuation team "$fixture_dir/project" 1 tsk_a_B)" || fail 'started task preview builds'
+started_preview="$(_hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1 tsk_a_B)" || fail 'started task preview builds'
 [[ "$started_preview" == *'Task     Other task'* && "$started_preview" == *'         in-progress · Fixture · updated '* && "$started_preview" == *'Overview Finish the fixture work in order.'* ]] || fail 'started preview omits task status or purpose'
 [[ "$started_preview" == *'Chunks   done · Finished chunk'*'         current · Active chunk'*'         to-do · Pending chunk'*'         skipped · Skipped chunk'* && "$started_preview" == *'Task: tsk_a_B  Chunk: chk_active'* && "$started_preview" != *$'\nChunk '* ]] || fail 'started preview omitted, mislabelled, or misordered chunks'
 export HCOM_FIXTURE_HAS_HANDOFF=1
-handoff_preview="$(COLUMNS=45 _hcom_preview_team_continuation team "$fixture_dir/project" 1 tsk_a_B)" || fail 'handoff preview builds'
+handoff_preview="$(COLUMNS=45 _hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1 tsk_a_B)" || fail 'handoff preview builds'
 [[ "$handoff_preview" == *'Next     1. Read the saved handoff'*$'\n''         2. Resume the task'* ]] || fail 'next steps do not hang beneath their label'
 [[ "$handoff_preview" != *'Details  '* ]] || fail 'preview still shows the old details block'
 [[ "$handoff_preview" != *'Continue the fixture task'* ]] || fail 'handoff goal repeats the task title'
 printf '%s\n' "$handoff_preview" | awk -F 'tsk_a_B' 'NF > 0 { count += NF - 1 } END { exit count != 1 }' || fail 'handoff preview repeats the task ID'
 printf '%s\n' "$handoff_preview" | awk -F 'Active chunk' 'NF > 0 { count += NF - 1 } END { exit count != 1 }' || fail 'handoff preview repeats the chunk title'
 export HCOM_FIXTURE_LONG_NEXT_STEP=1
-long_next_preview="$(COLUMNS=80 _hcom_preview_team_continuation team "$fixture_dir/project" 1 tsk_a_B)" || fail 'long next step preview builds'
+long_next_preview="$(COLUMNS=80 _hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1 tsk_a_B)" || fail 'long next step preview builds'
 next_block="${long_next_preview#*Next     }"  # The Next row's text, without its label.
 next_block="${next_block%%$'\n'         Task:*}"
 next_lines=("${(@f)next_block}")  # Next row lines after the first label has been removed.
@@ -431,19 +409,17 @@ unset HCOM_FIXTURE_HAS_HANDOFF
 
 export HCOM_FIXTURE_HAS_HANDOFF=1
 : > "$HCOM_FIXTURE_CONTEXT_CALLS"
-ready_handoff_preview="$(_hcom_preview_team_continuation team "$fixture_dir/project" 1 tsk_A_B)" || fail 'ready task with a leftover handoff previews'
+ready_handoff_preview="$(_hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1 tsk_A_B)" || fail 'ready task with a leftover handoff previews'
 [[ "$ready_handoff_preview" != *'Next     '* && ! -s "$HCOM_FIXTURE_CONTEXT_CALLS" ]] || fail 'ready task preview read or showed a leftover handoff'
 unset HCOM_FIXTURE_HAS_HANDOFF
 
-_hcom_parse_team_args team continue --task tsk_A_B --yes || fail 'continue --task parses'
+_hcom_parse_team_args cont:hcom continue --task tsk_A_B --yes || fail 'continue --task parses'
 [[ "${reply[1]}" == continue && "${reply[6]}" == tsk_A_B ]] || fail 'continue keeps the requested task'
-_hcom_parse_team_args team:codex continue --task tsk_A_B --yes || fail 'Codex variant parses'
-_hcom_parse_team_args team:claude continue --task tsk_A_B --yes || fail 'Claude variant parses'
-_hcom_parse_team_args team continue --task tsk_A_B || fail 'continue --task parses without --yes'
-if _hcom_parse_team_args team continue --task tsk_A_B --team other 2>/dev/null; then
+_hcom_parse_team_args cont:hcom continue --task tsk_A_B || fail 'continue --task parses without --yes'
+if _hcom_parse_team_args cont:hcom continue --task tsk_A_B --team other 2>/dev/null; then
 	fail '--task and --team must clash'
 fi
-_hcom_parse_team_args team continue --yes || fail 'plain continue parses'
+_hcom_parse_team_args cont:hcom continue --yes || fail 'plain continue parses'
 [[ -z "${reply[2]}" && -z "${reply[6]}" ]] || fail 'plain continue retains root scope'
 
 # Checks that a launcher rejects the call with status 1 and exactly this
@@ -469,37 +445,31 @@ assert_command_error() {
 }
 
 error_file="$fixture_dir/error"  # Captured error output for the exact-text checks below.
-assert_command_error 'team:codex: --dir requires a directory.' _hcom_parse_team_args team:codex --dir
-assert_command_error 'team: --task requires a task ID.' team --task
-assert_command_error 'cont:hcom: --task requires a task ID.' cont:hcom --task
-assert_command_error 'team: --message requires text.' _hcom_parse_team_args team --message --yes
-assert_command_error 'team: --team requires a label.' _hcom_parse_team_args team --team
-assert_command_error 'team: invalid team label: Bad_Label'$'\n''team: use lowercase letters, numbers, and internal hyphens.' _hcom_parse_team_args team --team Bad_Label
-assert_command_error 'team: --task requires a task ID.' _hcom_parse_team_args team continue --task
-assert_command_error 'team: unknown option: --bad' _hcom_parse_team_args team --bad
-assert_command_error 'team: unknown option: --keep-agents' _hcom_parse_team_args team --keep-agents
+assert_command_error 'cont:hcom: --dir requires a directory.' _hcom_parse_team_args cont:hcom --dir
+assert_command_error 'cont:hcom: --task requires a task ID.' _hcom_parse_team_args cont:hcom continue --task
+assert_command_error 'cont:hcom: --message requires text.' _hcom_parse_team_args cont:hcom --message --yes
+assert_command_error 'cont:hcom: --team requires a label.' _hcom_parse_team_args cont:hcom --team
+assert_command_error 'cont:hcom: invalid team label: Bad_Label'$'\n''cont:hcom: use lowercase letters, numbers, and internal hyphens.' _hcom_parse_team_args cont:hcom --team Bad_Label
+assert_command_error 'cont:hcom: unknown option: --bad' _hcom_parse_team_args cont:hcom --bad
 _hcom_parse_team_args cont:hcom continue --force || fail 'cont:hcom --force parses'
 [[ "${reply[7]}" == 1 ]] || fail 'cont:hcom --force did not reach the launcher'
-for launcher in team team:codex team:claude handoff; do
-	assert_command_error "$launcher: unknown option: --force" _hcom_parse_team_args "$launcher" continue --force
-done
-assert_command_error 'team: usage: team [continue|handover|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes]' _hcom_parse_team_args team extra
-assert_command_error 'team: --task and --team cannot be used together.' _hcom_parse_team_args team continue --task tsk_A_B --team other
-assert_command_error 'team: --task only works with continue, handover, or handoff.' _hcom_parse_team_args team --task tsk_A_B
+assert_command_error 'handoff: unknown option: --force' _hcom_parse_team_args handoff continue --force
+assert_command_error 'cont:hcom: usage: cont:hcom [continue|handover|handoff] [--task <id>] [--dir <path>] [--message <text>] [--clipboard] [--team <label>] [--yes]' _hcom_parse_team_args cont:hcom extra
+assert_command_error 'cont:hcom: --task and --team cannot be used together.' _hcom_parse_team_args cont:hcom continue --task tsk_A_B --team other
+assert_command_error 'cont:hcom: --task only works with continue, handover, or handoff.' _hcom_parse_team_args cont:hcom --task tsk_A_B
 # Clipboard contents are supplied by this fixture, never by the user's clipboard.
 pbpaste() { print -rn -- "$fixture_clipboard"; }
 # The fixture clipboard holds the text that pbpaste returns in the next cases.
 fixture_clipboard='   '
-assert_command_error 'team: clipboard is empty.' _hcom_parse_team_args team --clipboard
+assert_command_error 'cont:hcom: clipboard is empty.' _hcom_parse_team_args cont:hcom --clipboard
 fixture_clipboard=$'--quoted "text" `literal` $VALUE\nsecond line'
-_hcom_parse_team_args team --clipboard || fail 'clipboard note did not parse'
+_hcom_parse_team_args cont:hcom --clipboard || fail 'clipboard note did not parse'
 [[ "${reply[4]}" == "$fixture_clipboard" ]] || fail 'clipboard note changed during parsing'
-_hcom_parse_team_args team --clipboard --message 'another note' || fail 'combined message and clipboard note did not parse'
+_hcom_parse_team_args cont:hcom --clipboard --message 'another note' || fail 'combined message and clipboard note did not parse'
 [[ "${reply[4]}" == 'another note'$'\n\n'"$fixture_clipboard" ]] || fail 'combined message and clipboard note changed during parsing'
-assert_command_error 'team: --clipboard cannot be used with handoff or handover.' _hcom_parse_team_args team handoff --clipboard
+assert_command_error 'handoff: --clipboard cannot be used with handoff or handover.' _hcom_parse_team_args handoff handoff --clipboard
 unfunction pbpaste
-assert_command_error "team: working directory not found: $fixture_dir/missing" _hcom_parse_team_args team --dir "$fixture_dir/missing"
-assert_command_error "team:done: working directory not found: $fixture_dir/missing" _hcom_resolve_team_stop_scope team:done "$fixture_dir/missing" tsk_A_B
+assert_command_error "cont:hcom: working directory not found: $fixture_dir/missing" _hcom_parse_team_args cont:hcom --dir "$fixture_dir/missing"
 export HCOM_FIXTURE_NO_NEXT_TASK=1  # Makes the progress stub return no task for the continuation error check.
 assert_command_error 'cont:hcom: nothing to continue in Fixture.' _hcom_preview_team_continuation cont:hcom "$fixture_dir/project" 1
 unset HCOM_FIXTURE_NO_NEXT_TASK
@@ -508,49 +478,47 @@ unset HCOM_FIXTURE_NO_NEXT_TASK
 pbpaste() { print -r -- '   '; }
 assert_command_error 'cont:hcom: clipboard is empty, copy the last messages first' _hcom_team_continuation_prompt cont:hcom handover 0
 unfunction pbpaste
-assert_command_error 'team:codex: unknown team continuation mode: invalid' _hcom_team_continuation_prompt team:codex invalid 0
+assert_command_error 'cont:hcom: unknown team continuation mode: invalid' _hcom_team_continuation_prompt cont:hcom invalid 0
 
-_hcom_read_task_team team "$fixture_dir/project" tsk_A_B || fail 'task address derives'
+_hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_A_B || fail 'task address derives'
 project_tag="${reply[1]}"  # Stable main checkout folder tag for comparisons.
 team_label="${reply[2]}"  # Readable task slug for stop targeting.
 [[ "$project_tag" == Agents && "$team_label" == continue-parallel-task-teams ]] || fail 'task address does not use the main checkout folder'
 [[ "$project_tag$team_label" != *[^a-zA-Z0-9-]* ]] || fail 'task address has unsafe characters'
-_hcom_read_task_team team "$fixture_dir/tsk_A__B" tsk_A_B || fail 'worktree address derives'
+_hcom_read_task_team cont:hcom "$fixture_dir/tsk_A__B" tsk_A_B || fail 'worktree address derives'
 [[ "${reply[1]}" == "$project_tag" && "${reply[2]}" == "$team_label" ]] || fail 'worktree changes the address'
-_hcom_read_task_team team "$fixture_dir/project" tsk_a_B || fail 'case-distinct address derives'
+_hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_a_B || fail 'case-distinct address derives'
 [[ "${reply[2]}" != "$team_label" ]] || fail 'case-distinct tasks collide'
-_hcom_read_task_team team "$fixture_dir/project" tsk_A-B || fail 'separator-distinct address derives'
+_hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_A-B || fail 'separator-distinct address derives'
 [[ "${reply[2]}" != "$team_label" ]] || fail 'separator-distinct tasks collide'
-if _hcom_read_task_team team "$fixture_dir/project" tsk_unknown 2>"$error_file"; then
+if _hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_unknown 2>"$error_file"; then
 	fail 'unknown task ID resolved'
 fi
-[[ "$(<"$error_file")" == $'\n'"team: could not read task tsk_unknown in $fixture_dir/project." ]] || fail 'unknown task read error was misleading'
-if _hcom_read_task_team team "$fixture_dir/project" tsk_bad_slug 2>/dev/null; then
+[[ "$(<"$error_file")" == $'\n'"cont:hcom: could not read task tsk_unknown in $fixture_dir/project." ]] || fail 'unknown task read error was misleading'
+if _hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_bad_slug 2>/dev/null; then
 	fail 'invalid task slug was rewritten or accepted'
 fi
-HCOM_FIXTURE_PROJECT_SLUG='Bad_Project' _hcom_read_task_team team "$fixture_dir/project" tsk_A_B || fail 'unused project slug blocked the task address'
+HCOM_FIXTURE_PROJECT_SLUG='Bad_Project' _hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_A_B || fail 'unused project slug blocked the task address'
 [[ "${reply[1]}" == Agents ]] || fail 'project slug changed the checkout folder tag'
-HCOM_TEAM_PROJECT_TAG=Other _hcom_read_task_team team "$fixture_dir/project" tsk_A_B || fail 'inherited team tag blocked the task address'
+HCOM_TEAM_PROJECT_TAG=Other _hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_A_B || fail 'inherited team tag blocked the task address'
 [[ "${reply[1]}" == Agents ]] || fail 'inherited team tag replaced the checkout folder tag'
 export HCOM_FIXTURE_GIT_LOOKUP_FAIL=1
-assert_command_error "team: could not find the main checkout for $fixture_dir/project." _hcom_read_task_team team "$fixture_dir/project" tsk_A_B
+assert_command_error "cont:hcom: could not find the main checkout for $fixture_dir/project." _hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_A_B
 unset HCOM_FIXTURE_GIT_LOOKUP_FAIL
 export HCOM_FIXTURE_GIT_COMMON_DIR="$fixture_dir/Agents/.git/modules/example"
-assert_command_error "team: could not find the main checkout for $fixture_dir/project." _hcom_read_task_team team "$fixture_dir/project" tsk_A_B
+assert_command_error "cont:hcom: could not find the main checkout for $fixture_dir/project." _hcom_read_task_team cont:hcom "$fixture_dir/project" tsk_A_B
 unset HCOM_FIXTURE_GIT_COMMON_DIR
 
-team_tags="$(HCOM_TEAM_PROJECT_TAG="$project_tag" _hcom_team_tags team "$fixture_dir/project" "$team_label")"  # Role tags for the selected task.
+team_tags="$(HCOM_TEAM_PROJECT_TAG="$project_tag" _hcom_team_tags cont:hcom "$fixture_dir/project" "$team_label")"  # Role tags for the selected task.
 [[ "$team_tags" == "$project_tag-$team_label-orchestrator|"* ]] || fail 'role tags do not share task address'
-_hcom_resolve_team_stop_scope team:done "$fixture_dir/project" tsk_A_B || fail 'task stop scope resolves'
-[[ "${reply[1]}" == "$team_tags" ]] || fail 'task stop targets different tags'
-root_tags="$(_hcom_team_tags team "$PWD" '')"  # Existing unlabelled root role tags.
+root_tags="$(_hcom_team_tags cont:hcom "$PWD" '')"  # Existing unlabelled root role tags.
 [[ "$root_tags" != "$team_tags" ]] || fail 'task team collides with root team'
 
 print -r -- "[{\"tag\":\"${team_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-if _hcom_refuse_live_tags team "$team_tags" 2>"$error_file"; then
+if _hcom_refuse_live_tags cont:hcom "$team_tags" 2>"$error_file"; then
 	fail 'live role tag did not block launch'
 fi
-[[ "$(<"$error_file")" == $'\n'"team: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run team again." ]] || fail 'duplicate refusal text'
+[[ "$(<"$error_file")" == $'\n'"cont:hcom: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont:hcom again." ]] || fail 'duplicate refusal text'
 
 # Records whether a single role reaches the launch boundary.
 #
@@ -584,34 +552,34 @@ mkdir -p "$fixture_dir/---"
 assert_command_error "learn:codex: cannot derive a tag from directory: $fixture_dir/---" zsh -c 'source "$1/aliases.hcom-core.zsh"; source "$1/aliases.hcom-learn.zsh"; cd "$2"; _hcom_learning_context learn:codex learn-codex source ""' -- "$repo_root" "$fixture_dir/---"
 
 print -r -- "[{\"tag\":\"${team_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-if _hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes 2>"$error_file"; then
+if _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes 2>"$error_file"; then
 	fail 'duplicate task team launched'
 fi
-[[ "$(<"$error_file")" == $'\n'"team:codex: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run team:codex again." ]] || fail 'launcher duplicate refusal text'
+[[ "$(<"$error_file")" == $'\n'"cont:hcom: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont:hcom again." ]] || fail 'launcher duplicate refusal text'
 [[ ! -e "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B" ]] || fail 'duplicate task team created a checkout'
 print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-if _hcom_launch_team team:codex unused unused unused unused continue --task tsk_unknown --yes 2>"$error_file"; then
+if _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_unknown --yes 2>"$error_file"; then
 	fail 'unknown task launched'
 fi
-[[ "$(<"$error_file")" == $'\n'"team:codex: could not read task tsk_unknown in $PWD." ]] || fail 'launcher unknown task refusal text'
+[[ "$(<"$error_file")" == $'\n'"cont:hcom: could not read task tsk_unknown in $PWD." ]] || fail 'launcher unknown task refusal text'
 expected_task_status=''  # Progress status expected in each eligibility refusal.
 for task_id in tsk_needs_decision tsk_done; do
 	case "$task_id" in
 		tsk_needs_decision) expected_task_status=needs-decision ;;
 		tsk_done) expected_task_status=done ;;
 	esac
-	if _hcom_launch_team team:codex unused unused unused unused continue --task "$task_id" --yes 2>"$error_file"; then
+	if _hcom_launch_team cont:hcom unused unused unused unused continue --task "$task_id" --yes 2>"$error_file"; then
 		fail "$task_id launched"
 	fi
-	[[ "$(<"$error_file")" == $'\n'"team:codex: task $task_id has status $expected_task_status; only ready, in-progress, or blocked tasks can continue." ]] || fail "$task_id eligibility refusal text"
+	[[ "$(<"$error_file")" == $'\n'"cont:hcom: task $task_id has status $expected_task_status; only ready, in-progress, or blocked tasks can continue." ]] || fail "$task_id eligibility refusal text"
 done
 
-plain_prompt="$(_hcom_team_continuation_prompt team continue 0)"  # Prompt used by ordinary continue.
+plain_prompt="$(_hcom_team_continuation_prompt cont:hcom continue 0)"  # Prompt used by ordinary continue.
 [[ "$plain_prompt" == 'Continue with the next ready work, using the task record, task handoff, and Git status in this prompt.' ]] || fail 'plain continue prompt changed'
-plain_ready_prompt="$(_hcom_team_continuation_prompt team continue 1)"  # Prompt used by a ready default task.
+plain_ready_prompt="$(_hcom_team_continuation_prompt cont:hcom continue 1)"  # Prompt used by a ready default task.
 [[ "$plain_ready_prompt" == *'Start the selected task. If it has no chunks, plan them with the `project-plan-task` skill.'* ]] || fail 'plain ready prompt changed'
 # Prompt for a ready task chosen by ID.
-named_prompt="$(_hcom_team_continuation_prompt team continue 1 '' tsk_A_B "$fixture_dir/project")" || fail 'named ready prompt builds'
+named_prompt="$(_hcom_team_continuation_prompt cont:hcom continue 1 '' tsk_A_B "$fixture_dir/project")" || fail 'named ready prompt builds'
 [[ "$named_prompt" == 'Continue task tsk_A_B, not the `progress next` result.
 
 These tasks are in progress and should not be modified: tsk_a_B
@@ -619,20 +587,20 @@ These tasks are in progress and should not be modified: tsk_a_B
 Your command to start the task is:
 progress task start tsk_A_B --secondary' ]] || fail 'named ready prompt changed'
 # Prompt for an in-progress task chosen by ID.
-named_started_prompt="$(_hcom_team_continuation_prompt team continue 0 '' tsk_a_B "$fixture_dir/project")" || fail 'named in-progress prompt builds'
+named_started_prompt="$(_hcom_team_continuation_prompt cont:hcom continue 0 '' tsk_a_B "$fixture_dir/project")" || fail 'named in-progress prompt builds'
 [[ "$named_started_prompt" == *'should not be modified: tsk_A_B' && "$named_started_prompt" != *'progress task start'* ]] || fail 'named in-progress prompt restarts the task'
 # Check the real selector before the launch fixture replaces it.
-_hcom_select_in_progress_task team "$fixture_dir/project" tsk_a_B || fail 'selector refused an explicitly named task'
+_hcom_select_in_progress_task cont:hcom "$fixture_dir/project" tsk_a_B || fail 'selector refused an explicitly named task'
 [[ "${reply[1]}" == tsk_a_B && "${reply[2]}" == 0 ]] || fail 'selector treated an explicitly named task as a picker choice'
 export HCOM_FIXTURE_NO_ACTIVE_TASKS=1
-_hcom_select_in_progress_task team "$fixture_dir/project" '' || fail 'selector refused an empty in-progress list'
+_hcom_select_in_progress_task cont:hcom "$fixture_dir/project" '' || fail 'selector refused an empty in-progress list'
 [[ -z "${reply[1]}" && "${reply[2]}" == 0 ]] || fail 'selector returned a task when none is in progress'
 unset HCOM_FIXTURE_NO_ACTIVE_TASKS
 export HCOM_FIXTURE_ONLY_TASK_ID=tsk_a_B
-_hcom_select_in_progress_task team "$fixture_dir/project" '' || fail 'selector refused a task without a handoff'
+_hcom_select_in_progress_task cont:hcom "$fixture_dir/project" '' || fail 'selector refused a task without a handoff'
 [[ "${reply[1]}" == tsk_a_B && "${reply[2]}" == 0 ]] || fail 'selector reported a picker for the sole in-progress task'
 export HCOM_FIXTURE_HAS_HANDOFF=1
-_hcom_select_in_progress_task team "$fixture_dir/project" '' > "$fixture_dir/selector-preview" || fail 'selector refused a task with a handoff'
+_hcom_select_in_progress_task cont:hcom "$fixture_dir/project" '' > "$fixture_dir/selector-preview" || fail 'selector refused a task with a handoff'
 [[ "${reply[1]}" == tsk_a_B && "${reply[2]}" == 0 && ! -s "$fixture_dir/selector-preview" ]] || fail 'selector printed the handoff or reported a picker'
 unset HCOM_FIXTURE_ONLY_TASK_ID HCOM_FIXTURE_HAS_HANDOFF
 
@@ -693,8 +661,6 @@ numbered_output="$(env PATH="$numbered_path" NO_COLOR=1 expect "$fixture_dir/sel
 [[ "$numbered_output" == *'4. ready        Second ready task'*'3. in progress  First task'*'2. ready        Earlier ready task'*'1. in progress  Other task'* && "$numbered_output" == *'Choose a number from 1 to 4'* && "$numbered_output" == *'SELECTED:tsk_a_B:1'* && "$numbered_output" != *'Finished task'* ]] || fail 'numbered selector did not order and align the tasks'
 numbered_output="$(env PATH="$numbered_path" NO_COLOR=1 expect "$fixture_dir/select-task.expect" cancel-numbered)" || fail 'numbered cancellation process failed'
 [[ "$numbered_output" == *$'Other task\r\n  cont:hcom tsk_a_B'* && "$numbered_output" == *$'Earlier ready task\r\n  cont:hcom tsk_A-B'* && "$numbered_output" != *$'in progress  Other task\r\n  cont:hcom tsk_a_B'* && "$numbered_output" == *'CANCELLED'* && "$numbered_output" != *'SELECTED:'* ]] || fail 'empty answer did not print plain titles and continuation commands'
-numbered_output="$(env PATH="$numbered_path" HCOM_FIXTURE_SELECTOR_COMMAND=team:codex NO_COLOR=1 expect "$fixture_dir/select-task.expect" cancel-numbered)" || fail 'team selector cancellation process failed'
-[[ "$numbered_output" == *$'Other task\r\n  team:codex continue --task tsk_a_B'* && "$numbered_output" == *'CANCELLED'* && "$numbered_output" != *'  cont:hcom tsk_a_B'* ]] || fail 'team selector cancellation did not print its own continuation command'
 
 # Stands in for fzf: records the rows it was shown, then picks the second task,
 # or exits as if Esc was pressed when HCOM_FIXTURE_FZF_CANCEL is 1.
@@ -751,14 +717,6 @@ _hcom_team_create_panes() {
 	reply=("$resolved_tags" "session:new" "window:new")
 }
 
-# Records the tags that an ordinary relaunch would stop.
-#
-# @param  {string}  team_tags
-#     Prior ordinary team tags.
-_hcom_stop_team_tags() {
-	stopped_team_tags="$1"
-}
-
 # Supplies enough account data to reach the pane boundary.
 #
 # @param  {string}  command_name
@@ -804,8 +762,6 @@ _hcom_select_in_progress_task() {
 pane_calls=0
 # Prior Rex session ID that the launch was asked to reuse.
 replaced_session_id=""
-# Prior tags passed to the stop boundary.
-stopped_team_tags=""
 # Folder given to the role panes; empty means the original checkout.
 launched_pane_directory=""
 # Continuation prompt given to the orchestrator.
@@ -823,129 +779,53 @@ if cont:hcom --task tsk_A_B 2>"$error_file"; then
 	fail 'cont:hcom launched a duplicate task team without --yes'
 fi
 [[ "$(<"$error_file")" == $'\n'"cont:hcom: peer already holds ${team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont:hcom again." && "$pane_calls" == 0 ]] || fail 'cont:hcom refusal without --yes reached the pane boundary'
-print -r -- "[{\"tag\":\"${root_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-if _hcom_launch_team team:codex unused unused unused unused 2>"$error_file"; then
-	fail 'duplicate root team launched'
-fi
-[[ "$(<"$error_file")" == $'\n'"team:codex: peer already holds ${root_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run team:codex again." ]] || fail 'root-team duplicate refusal text'
-[[ "$pane_calls" == 0 && -z "$stopped_team_tags" ]] || fail 'duplicate root team created panes or stopped agents'
 print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-
-_hcom_launch_team team:codex unused unused unused unused || fail 'ordinary team relaunch'
-[[ -z "$stopped_team_tags" && -z "$replaced_session_id" && "$launched_team_tags" == "$root_tags" && -z "${HCOM_ACTIVE_TEAM_TAGS:-}" ]] || fail 'root launch stopped another team or stored scope in the launching shell'
-# Exact tags passed to the ordinary team.
-ordinary_team_tags="$(_hcom_team_tags team "$PWD" '')"
-stopped_team_tags=''
-_hcom_launch_team team:codex unused unused unused unused || fail 'root relaunch'
-[[ -z "$stopped_team_tags" && -z "$replaced_session_id" && "$launched_team_tags" == "$ordinary_team_tags" ]] || fail 'root relaunch stopped or reused another team'
-
-stopped_team_tags=''
-_hcom_launch_team team:codex unused unused unused unused || fail 'root after task team'
-[[ -z "$stopped_team_tags" && -z "$replaced_session_id" ]] || fail 'root replaced prior task team'
-
-stopped_team_tags=''
 # A ready named task creates its checkout once and gives it to every role.
 : > "$HCOM_FIXTURE_WORKTREE_CALLS"
 export HCOM_FIXTURE_HAS_HANDOFF=1
 : > "$HCOM_FIXTURE_CONTEXT_CALLS"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes || fail 'named task checkout creation'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes || fail 'named task checkout creation'
 [[ "$(<"$HCOM_FIXTURE_CONTEXT_CALLS")" == tsk_A_B && "$launched_orchestrator_prompt" == *$'Task handoff for tsk_A_B:\nCurrent goal: Continue the fixture task\nNext step: 1. Read the saved handoff\n  2. Resume the task'* ]] || fail 'ready task launch did not include its saved handoff'
 unset HCOM_FIXTURE_HAS_HANDOFF
-[[ -z "$stopped_team_tags" && -z "$replaced_session_id" && "$launched_task_id" == tsk_A_B && "$(<"$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B")" == $'session:new\nwindow:new' && -z "${HCOM_ACTIVE_TEAM_TAGS:-}" ]] || fail 'task launch replaced another team or lost its stored tab'
+[[ -z "$replaced_session_id" && "$launched_task_id" == tsk_A_B && "$(<"$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B")" == $'session:new\nwindow:new' && -z "${HCOM_ACTIVE_TEAM_TAGS:-}" ]] || fail 'task launch replaced another team or lost its stored tab'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_A__B" ]] || fail 'named task roles launched in different checkouts'
 [[ "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == $'get tsk_A_B\nensure tsk_A_B' ]] || fail 'named task did not look up then create its checkout'
 # A named task skips the preview even when stdin cannot answer a prompt.
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B </dev/null &> "$fixture_dir/named-task-output" || fail 'named task without --yes did not launch'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B </dev/null &> "$fixture_dir/named-task-output" || fail 'named task without --yes did not launch'
 [[ "$(<"$fixture_dir/named-task-output")" != *'Start this task?'* ]] || fail 'named task without --yes showed a confirmation'
 unset REX_SESSION
-assert_command_error "team:codex: could not read task tsk_unknown in $PWD." _hcom_launch_team team:codex unused unused unused unused continue --task tsk_unknown
+assert_command_error "cont:hcom: could not read task tsk_unknown in $PWD." _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_unknown
 prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: open Rex to start a team.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B
+assert_command_error 'cont:hcom: open Rex to start a team.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'Rex refusal reached pane creation'
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-assert_command_error 'team:codex: open Rex to start a team.' _hcom_launch_team team:codex unused unused unused unused --team blue
-[[ ! -s "$HCOM_FIXTURE_QUICK_CALLS" ]] || fail 'Rex refusal created or searched for a quick task'
-stopped_team_tags=''
 : > "$HCOM_FIXTURE_WORKTREE_CALLS"
-assert_command_error 'team:codex: open Rex to start a team.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_ready_two
-[[ -z "$stopped_team_tags" && ! -s "$HCOM_FIXTURE_WORKTREE_CALLS" ]] || fail 'Rex refusal stopped the prior team or checked out a task'
+assert_command_error 'cont:hcom: open Rex to start a team.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_ready_two
+[[ ! -s "$HCOM_FIXTURE_WORKTREE_CALLS" ]] || fail 'Rex refusal checked out a task'
 export REX_SESSION=fixture-origin-session
 : > "$HCOM_FIXTURE_WORKTREE_CALLS"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes || fail 'named task repeat launch'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes || fail 'named task repeat launch'
 [[ "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == 'get tsk_A_B' ]] || fail 'repeat launch did not reuse the checkout'
 [[ "$launched_orchestrator_prompt" == *'Continue task tsk_A_B, not the `progress next` result.'* ]] || fail 'ready task did not use the continue prompt'
 
-# A label creates its quick task and launches through the named-task checkout path.
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-: > "$HCOM_FIXTURE_WORKTREE_CALLS"
-_hcom_launch_team team:codex unused unused unused unused --team blue --message 'Investigate the prompt' || fail 'labelled quick task launch'
-[[ "$(<"$HCOM_FIXTURE_QUICK_CALLS")" == *'task add '*'--slug quick-blue --title Quick: blue --overview Investigate the prompt --done-when The human says this quick work is done. --json'* ]] || fail 'quick task creation lost its details'
-[[ "$launched_task_id" == tsk_quick && "$launched_team_tags" == 'Agents-quick-blue-orchestrator|Agents-quick-blue-reviewer|Agents-quick-blue-implementer|Agents-quick-blue-scout' ]] || fail 'quick task launch lost task-scoped tags'
-[[ "$launched_pane_directory" == "$fixture_dir/tsk_quick" ]] || fail 'quick task team opened outside its checkout'
-[[ "$launched_orchestrator_prompt" == 'Investigate the prompt' ]] || fail 'new quick task changed the human note'
-[[ "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == $'get tsk_quick\nensure tsk_quick' ]] || fail 'quick task did not create its checkout'
-
-# Clipboard text starting with -- survives the quick-task relaunch and a continuation unchanged.
+# Clipboard text starting with -- survives a continuation unchanged.
 pbpaste() { print -rn -- "$fixture_clipboard"; }
 fixture_clipboard=$'--quoted "text" `literal` $VALUE\nsecond line'
-_hcom_launch_team team:codex unused unused unused unused --team blue --clipboard || fail 'quick task rejected a clipboard note beginning with --'
-[[ "$launched_orchestrator_prompt" == "$fixture_clipboard" ]] || fail 'quick task relaunch changed the clipboard note'
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --clipboard || fail 'continuation rejected clipboard text'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --clipboard || fail 'continuation rejected clipboard text'
 [[ "$launched_orchestrator_prompt" == *"$fixture_clipboard"* ]] || fail 'continuation changed the clipboard note'
 unfunction pbpaste
-
-# A new quick task without a note has no opening prompt.
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-_hcom_launch_team team:codex unused unused unused unused --team green || fail 'quick task without a note launch'
-[[ "$(<"$HCOM_FIXTURE_QUICK_CALLS")" == *'task add '* && -z "$launched_orchestrator_prompt" ]] || fail 'new quick task without a note received a prompt'
-
-# An unfinished quick task with the same label is reused without adding another.
-export HCOM_FIXTURE_QUICK_STATE=unfinished
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-_hcom_launch_team team:codex unused unused unused unused --team blue || fail 'unfinished quick task reuse'
-[[ "$(<"$HCOM_FIXTURE_QUICK_CALLS")" == 'task list --all' && "$launched_task_id" == tsk_quick ]] || fail 'unfinished quick task was added again'
-[[ "$launched_orchestrator_prompt" == *'Continue task tsk_quick, not the `progress next` result.'* && "$launched_orchestrator_prompt" != *'progress task start'* ]] || fail 'existing quick task skipped the normal prompt'
-
-# A ready quick task from an earlier launch gets the normal start prompt.
-export HCOM_FIXTURE_QUICK_STATE=ready
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-_hcom_launch_team team:codex unused unused unused unused --team blue || fail 'ready quick task reuse'
-[[ "$(<"$HCOM_FIXTURE_QUICK_CALLS")" == 'task list --all' && "$launched_task_id" == tsk_quick ]] || fail 'ready quick task was added again'
-[[ "$launched_orchestrator_prompt" == *'Continue task tsk_quick, not the `progress next` result.'*$'Your command to start the task is:\nprogress task start tsk_quick --secondary'* ]] || fail 'ready quick task skipped the normal start prompt'
-
-# A finished quick task is ignored, so the launcher asks Progress for a new one.
-export HCOM_FIXTURE_QUICK_STATE=finished
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-_hcom_launch_team team:codex unused unused unused unused --team blue || fail 'finished quick task replacement'
-[[ "$(<"$HCOM_FIXTURE_QUICK_CALLS")" == *'task add '* ]] || fail 'finished quick task was reused'
-
-# A failed task add prints the Progress error and opens no panes.
-export HCOM_FIXTURE_QUICK_ADD_ERROR=1
-prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: task slug already exists' _hcom_launch_team team:codex unused unused unused unused --team blue
-[[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'failed quick task add opened panes'
-unset HCOM_FIXTURE_QUICK_STATE HCOM_FIXTURE_QUICK_ADD_ERROR
-
-# A failed task list prints the Progress error and opens no panes.
-export HCOM_FIXTURE_QUICK_STATE=list-error
-: > "$HCOM_FIXTURE_QUICK_CALLS"
-prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: task list unavailable' _hcom_launch_team team:codex unused unused unused unused --team blue
-[[ "$pane_calls" == "$prior_pane_calls" && "$(<"$HCOM_FIXTURE_QUICK_CALLS")" == 'task list --all' ]] || fail 'failed quick task list added a task or opened panes'
-unset HCOM_FIXTURE_QUICK_STATE
 
 # A picker choice enters the same named-task path and skips the confirmation.
 export HCOM_FIXTURE_PICKER_TASK_ID=tsk_A-B
 prior_pane_calls="$pane_calls"
-_hcom_launch_team team:codex unused unused unused unused continue || fail 'picker choice did not launch a ready task'
+_hcom_launch_team cont:hcom unused unused unused unused continue || fail 'picker choice did not launch a ready task'
 [[ "$pane_calls" == $((prior_pane_calls + 1)) && "$launched_task_id" == tsk_A-B && "$launched_orchestrator_prompt" == *'Continue task tsk_A-B, not the `progress next` result.'* ]] || fail 'picker choice missed the named ready-task launch path'
 unset REX_SESSION
-assert_command_error 'team:codex: open Rex to start a team.' _hcom_launch_team team:codex unused unused unused unused continue
+assert_command_error 'cont:hcom: open Rex to start a team.' _hcom_launch_team cont:hcom unused unused unused unused continue
 export REX_SESSION=fixture-origin-session
 unset HCOM_FIXTURE_PICKER_TASK_ID
 export HCOM_FIXTURE_PICKER_CANCEL=1
 prior_pane_calls="$pane_calls"
-_hcom_launch_team team:codex unused unused unused unused continue || fail 'cancelled picker after several tasks returned an error'
+_hcom_launch_team cont:hcom unused unused unused unused continue || fail 'cancelled picker after several tasks returned an error'
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'cancelled picker after several tasks opened a pane'
 unset HCOM_FIXTURE_PICKER_CANCEL
 
@@ -972,7 +852,7 @@ _hcom_preview_team_continuation() {
 export HCOM_FIXTURE_PICKER_TASK_ID=tsk_A-B HCOM_FIXTURE_PICKER_AFTER_DECLINE=1
 : > "$fixture_dir/preview-calls"
 prior_pane_calls="$pane_calls"
-_hcom_launch_team team:codex unused unused unused unused continue || fail 'declined preview did not launch the chosen task'
+_hcom_launch_team cont:hcom unused unused unused unused continue || fail 'declined preview did not launch the chosen task'
 [[ "$pane_calls" == $((prior_pane_calls + 1)) && "$(<"$fixture_dir/preview-calls")" == decline ]] || fail 'declined preview reopened confirmation or launched more than once'
 _hcom_launch_team cont:hcom unused unused unused unused continue --force || fail 'cont:hcom --force lost a chosen task'
 [[ "$launched_force_relaunch" == 1 ]] || fail 'cont:hcom --force lost its option after task selection'
@@ -980,7 +860,7 @@ unset HCOM_FIXTURE_PICKER_TASK_ID HCOM_FIXTURE_PICKER_AFTER_DECLINE
 export HCOM_FIXTURE_PICKER_CANCEL=1 HCOM_FIXTURE_PICKER_AFTER_DECLINE=1
 : > "$fixture_dir/preview-calls"
 prior_pane_calls="$pane_calls"
-_hcom_launch_team team:codex unused unused unused unused continue || fail 'cancelled picker after a declined preview returned an error'
+_hcom_launch_team cont:hcom unused unused unused unused continue || fail 'cancelled picker after a declined preview returned an error'
 [[ "$pane_calls" == "$prior_pane_calls" && "$(<"$fixture_dir/preview-calls")" == decline ]] || fail 'cancelled picker after a declined preview opened a pane or repeated the preview'
 unset HCOM_FIXTURE_PICKER_CANCEL HCOM_FIXTURE_PICKER_AFTER_DECLINE
 functions -c _hcom_saved_preview_team_continuation _hcom_preview_team_continuation
@@ -997,7 +877,7 @@ cont:hcom tsk_parked --yes || fail 'parked task returning ready did not launch'
 [[ "$launched_orchestrator_prompt" == *$'Your command to start the task is:\nprogress task start tsk_parked --secondary'* && "$launched_orchestrator_prompt" != *'progress task unpark'* ]] || fail 'ready task did not use the usual secondary start command'
 export HCOM_FIXTURE_NO_ACTIVE_TASKS=1
 : > "$HCOM_FIXTURE_UNPARK_STATE"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes || fail 'parked task without other active tasks did not launch'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_parked --yes || fail 'parked task without other active tasks did not launch'
 [[ "$launched_orchestrator_prompt" == *$'Your command to start the task is:\nprogress task start tsk_parked'* && "$launched_orchestrator_prompt" != *'progress task start tsk_parked --secondary'* ]] || fail 'ready task started as secondary without another active task'
 unset HCOM_FIXTURE_NO_ACTIVE_TASKS
 
@@ -1005,7 +885,7 @@ unset HCOM_FIXTURE_NO_ACTIVE_TASKS
 export HCOM_FIXTURE_UNPARK_STATUS=blocked HCOM_FIXTURE_HAS_HANDOFF=1
 : > "$HCOM_FIXTURE_UNPARK_STATE"
 print -r -- "$fixture_dir/tsk_a_B" > "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_parked"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes || fail 'parked task returning blocked did not resume'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_parked --yes || fail 'parked task returning blocked did not resume'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" && "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_parked from the task handoff in this prompt. Do not select a new task.'* ]] || fail 'blocked task did not resume in its checkout from the handoff'
 [[ "$launched_orchestrator_prompt" == *$'Task handoff for tsk_parked:\nCurrent goal: Continue the fixture task'* && "$launched_orchestrator_prompt" != *'progress task unpark'* ]] || fail 'blocked task lost its handoff or received an unpark instruction'
 unset HCOM_FIXTURE_HAS_HANDOFF
@@ -1014,7 +894,7 @@ unset HCOM_FIXTURE_HAS_HANDOFF
 export HCOM_FIXTURE_UNPARK_STATUS=waiting
 : > "$HCOM_FIXTURE_UNPARK_STATE"
 prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: task tsk_parked has status waiting; only ready, in-progress, or blocked tasks can continue.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+assert_command_error 'cont:hcom: task tsk_parked has status waiting; only ready, in-progress, or blocked tasks can continue.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_parked --yes
 [[ "$(<"$HCOM_FIXTURE_UNPARK_STATE")" == waiting && "$pane_calls" == "$prior_pane_calls" ]] || fail 'waiting task was not unparked or reached pane creation'
 unset HCOM_FIXTURE_UNPARK_STATUS
 
@@ -1022,19 +902,19 @@ unset HCOM_FIXTURE_UNPARK_STATUS
 export HCOM_FIXTURE_UNPARK_STATUS=needs-decision
 : > "$HCOM_FIXTURE_UNPARK_STATE"
 prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: task tsk_parked has status needs-decision; only ready, in-progress, or blocked tasks can continue.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+assert_command_error 'cont:hcom: task tsk_parked has status needs-decision; only ready, in-progress, or blocked tasks can continue.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_parked --yes
 [[ "$(<"$HCOM_FIXTURE_UNPARK_STATE")" == needs-decision && "$pane_calls" == "$prior_pane_calls" ]] || fail 'needs-decision task was not unparked or reached pane creation'
 unset HCOM_FIXTURE_UNPARK_STATUS
 
 # A parked task whose team is already running is refused before it is unparked.
 : > "$HCOM_FIXTURE_UNPARK_STATE"
 : > "$HCOM_FIXTURE_UNPARK_CALLS"
-_hcom_read_task_team team "$PWD" tsk_parked || fail 'parked task team address'
+_hcom_read_task_team cont:hcom "$PWD" tsk_parked || fail 'parked task team address'
 # The role tags a running team for the parked task would hold, joined with "|".
-parked_team_tags="$(HCOM_TEAM_PROJECT_TAG="${reply[1]}" _hcom_team_tags team "$PWD" "${reply[2]}")"
+parked_team_tags="$(HCOM_TEAM_PROJECT_TAG="${reply[1]}" _hcom_team_tags cont:hcom "$PWD" "${reply[2]}")"
 print -r -- "[{\"tag\":\"${parked_team_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
 prior_pane_calls="$pane_calls"
-assert_command_error "team:codex: peer already holds ${parked_team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run team:codex again." _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+assert_command_error "cont:hcom: peer already holds ${parked_team_tags%%|*}. Switch to that agent, or stop it with \"hcom kill peer\" and run cont:hcom again." _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_parked --yes
 [[ ! -s "$HCOM_FIXTURE_UNPARK_CALLS" && ! -s "$HCOM_FIXTURE_UNPARK_STATE" && "$pane_calls" == "$prior_pane_calls" ]] || fail 'live parked task team reached unpark or pane creation'
 print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
 
@@ -1043,14 +923,14 @@ export HCOM_FIXTURE_UNPARK_FAIL=1
 : > "$HCOM_FIXTURE_UNPARK_STATE"
 : > "$HCOM_FIXTURE_WORKTREE_CALLS"
 prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: could not unpark task tsk_parked.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_parked --yes
+assert_command_error 'cont:hcom: could not unpark task tsk_parked.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_parked --yes
 [[ "$pane_calls" == "$prior_pane_calls" && ! -s "$HCOM_FIXTURE_WORKTREE_CALLS" ]] || fail 'failed unpark reached checkout or pane creation'
 unset HCOM_FIXTURE_UNPARK_FAIL
 
 # An in-progress task with a handoff uses its recorded checkout and resume prompt.
 print -r -- "$fixture_dir/tsk_a_B" > "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_a_B"
 export HCOM_FIXTURE_HAS_HANDOFF=1
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes || fail 'named in-progress task with a handoff'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_a_B --yes || fail 'named in-progress task with a handoff'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" ]] || fail 'named in-progress task ignored its recorded checkout'
 [[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_a_B from the task handoff in this prompt. Do not select a new task.'* && "$launched_orchestrator_prompt" != *'progress context get --task tsk_a_B --json'* ]] || fail 'named in-progress task did not use the resume prompt'
 # The public cont:hcom command launches the task it is given, under that task's team label.
@@ -1071,16 +951,16 @@ cont:hcom tsk_a_B </dev/null &> "$fixture_dir/cont-hcom-task-output" || fail 'pu
 [[ "$(<"$fixture_dir/cont-hcom-task-output")" != *'Start this task?'* ]] || fail 'public cont:hcom task ID without --yes showed a confirmation'
 # A blocked task can resume only when a saved handoff exists.
 print -r -- "$fixture_dir/tsk_a_B" > "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_blocked"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_blocked --yes || fail 'blocked task with a handoff did not resume'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_blocked --yes || fail 'blocked task with a handoff did not resume'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" ]] || fail 'blocked task ignored its recorded checkout'
 [[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_blocked from the task handoff in this prompt. Do not select a new task.'* ]] || fail 'blocked task did not use the resume prompt'
 unset HCOM_FIXTURE_HAS_HANDOFF
 prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: blocked task tsk_blocked has no saved handoff to resume.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_blocked --yes
+assert_command_error 'cont:hcom: blocked task tsk_blocked has no saved handoff to resume.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_blocked --yes
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'blocked task without a handoff reached pane creation'
 export HCOM_FIXTURE_HAS_HANDOFF=1
 export HCOM_FIXTURE_ONLY_TASK_ID=tsk_a_B
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'plain continue with a sole in-progress task and handoff'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'plain continue with a sole in-progress task and handoff'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" ]] || fail 'plain continue ignored the recorded checkout'
 [[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_a_B from the task handoff in this prompt. Do not select a new task.'* ]] || fail 'plain continue did not use the resume prompt'
 unset HCOM_FIXTURE_ONLY_TASK_ID HCOM_FIXTURE_HAS_HANDOFF
@@ -1096,13 +976,13 @@ mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_a_B" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/
 # A started task without a recorded checkout must stay in its original checkout.
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B.old"
 export HCOM_FIXTURE_ONLY_TASK_ID=tsk_a_B
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'sole in-progress task without a handoff did not continue'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'sole in-progress task without a handoff did not continue'
 [[ -z "$launched_pane_directory" ]] || fail 'sole in-progress task without a checkout left the original checkout'
 [[ "$launched_orchestrator_prompt" == *'Continue task tsk_a_B, not the `progress next` result.'* && "$launched_orchestrator_prompt" != *'progress context get --task tsk_a_B --json'* ]] || fail 'sole in-progress task without a handoff did not use the continue prompt'
 unset HCOM_FIXTURE_ONLY_TASK_ID
 
 : > "$HCOM_FIXTURE_WORKTREE_CALLS"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes || fail 'started task without a checkout did not continue'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_a_B --yes || fail 'started task without a checkout did not continue'
 [[ -z "$launched_pane_directory" ]] || fail 'started task left the original checkout'
 [[ "$launched_orchestrator_prompt" == *'Continue task tsk_a_B, not the `progress next` result.'* && "$launched_orchestrator_prompt" != *'progress context get --task tsk_a_B --json'* ]] || fail 'started task without a handoff did not use the continue prompt'
 [[ "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == $'get tsk_a_B\nget tsk_A_B' ]] || fail 'started task created or skipped a checkout lookup'
@@ -1111,42 +991,43 @@ handoff tsk_a_B || fail 'named handoff without a checkout did not launch'
 [[ -z "$launched_pane_directory" ]] || fail 'named handoff without a checkout left the original checkout'
 
 prior_pane_calls="$pane_calls"  # Pane count before live-team refusal cases.
+root_tags="$(_hcom_team_tags cont:hcom "$PWD" '')"  # Role tags for the original checkout without a task label.
 print -r -- "[{\"tag\":\"${root_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-assert_command_error 'team:codex: the root team is running in the original checkout; continue there, or stop it and run team:codex again.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes
+assert_command_error 'cont:hcom: the root team is running in the original checkout; continue there, or stop it and run cont:hcom again.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_a_B --yes
 assert_command_error 'handoff: the root team is running in the original checkout; continue there, or stop it and run handoff again.' handoff tsk_a_B
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'live root team reached pane creation'
 
 print -r -- "[{\"tag\":\"${team_tags%%|*}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-assert_command_error 'team:codex: task tsk_A_B is running in the original checkout; continue there, or stop it and run team:codex again.' _hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes
+assert_command_error 'cont:hcom: task tsk_A_B is running in the original checkout; continue there, or stop it and run cont:hcom again.' _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_a_B --yes
 assert_command_error 'handoff: task tsk_A_B is running in the original checkout; continue there, or stop it and run handoff again.' handoff tsk_a_B
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'live task team reached pane creation'
 unfunction pbpaste
 
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B.old" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes || fail 'task in another checkout blocked continuation'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_a_B --yes || fail 'task in another checkout blocked continuation'
 [[ -z "$launched_pane_directory" ]] || fail 'another task checkout changed the selected checkout'
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B.old"
 print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
 
 export HCOM_FIXTURE_NEXT_STATUS=in-progress
 export HCOM_FIXTURE_ONLY_TASK_ID=tsk_a_B
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'in-progress default without checkout'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'in-progress default without checkout'
 [[ -z "$launched_pane_directory" ]] || fail 'in-progress default without checkout left the original directory'
 unset HCOM_FIXTURE_ONLY_TASK_ID
 export HCOM_FIXTURE_SEVERAL_TASKS=1
 prior_pane_calls="$pane_calls"
-assert_command_error 'team:codex: 2 tasks are in progress; choose one with --task:' _hcom_launch_team team:codex unused unused unused unused continue --yes
+assert_command_error 'cont:hcom: 2 tasks are in progress; choose one with --task:' _hcom_launch_team cont:hcom unused unused unused unused continue --yes
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'several in-progress tasks reached pane creation'
 unset HCOM_FIXTURE_SEVERAL_TASKS
 HCOM_FIXTURE_NEXT_STATUS=ready
 export HCOM_FIXTURE_NO_ACTIVE_TASKS=1
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'plain continue without an in-progress task'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'plain continue without an in-progress task'
 [[ "$launched_orchestrator_prompt" == "$plain_ready_prompt"* && "$launched_orchestrator_prompt" == *$'Task record for tsk_A_B:\nTitle: Fixture task'* && "$launched_orchestrator_prompt" == *$'Task handoff for tsk_A_B:\nNo task handoff saved.'* && "$launched_orchestrator_prompt" != *'Project handoff:'* && "$launched_orchestrator_prompt" == *"Git status for $PWD:"* ]] || fail 'plain continue without a selected task missed its startup facts'
 
 # A blocked next task resumes from the handoff even when no task is in progress.
 HCOM_FIXTURE_NEXT_STATUS=blocked
 export HCOM_FIXTURE_HAS_HANDOFF=1
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'plain continue with a blocked next task and handoff'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'plain continue with a blocked next task and handoff'
 [[ "$launched_orchestrator_prompt" == *'Resume the interrupted work on task tsk_A_B from the task handoff in this prompt. Do not select a new task.'* && "$launched_orchestrator_prompt" == *$'Task handoff for tsk_A_B:\nCurrent goal: Continue the fixture task\nNext step: 1. Read the saved handoff\n  2. Resume the task'* ]] || fail 'plain continue with a blocked next task omitted its task handoff'
 unset HCOM_FIXTURE_HAS_HANDOFF
 HCOM_FIXTURE_NEXT_STATUS=ready
@@ -1173,51 +1054,51 @@ mismatched_record_prompt="$(_hcom_team_startup_facts "$fixture_dir/project" tsk_
 # Give tsk_A_B its recorded checkout back for the named continue, then hide it again.
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B.old" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B"
 export HCOM_FIXTURE_TASK_CONTEXT_FAIL=1 HCOM_FIXTURE_GIT_STATUS_FAIL=1
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes || fail 'named continue with unreadable startup facts'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes || fail 'named continue with unreadable startup facts'
 [[ "$launched_orchestrator_prompt" == *'Missing: the task handoff could not be read.'* && "$launched_orchestrator_prompt" == *'Missing: Git status could not be read.'* && "$launched_orchestrator_prompt" != *'Clean checkout (no changes).'* ]] || fail 'named continue hid failed startup reads'
 unset HCOM_FIXTURE_TASK_CONTEXT_FAIL HCOM_FIXTURE_GIT_STATUS_FAIL
 mv "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B" "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B.old"
 unset HCOM_FIXTURE_NO_ACTIVE_TASKS
 prior_pane_calls="$pane_calls"
 export HCOM_FIXTURE_WORKTREE_ERROR=git-binding-failed
-if _hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes 2>"$error_file"; then
+if _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes 2>"$error_file"; then
 	fail 'worktree failure launched a team'
 fi
-[[ "$(<"$error_file")" == $'\nteam:codex: worktree git-binding-failed' && "$pane_calls" == "$prior_pane_calls" ]] || fail 'worktree failure did not stop before panes'
+[[ "$(<"$error_file")" == $'\ncont:hcom: worktree git-binding-failed' && "$pane_calls" == "$prior_pane_calls" ]] || fail 'worktree failure did not stop before panes'
 HCOM_FIXTURE_NEXT_STATUS=in-progress
 export HCOM_FIXTURE_ONLY_TASK_ID=tsk_a_B
-if _hcom_launch_team team:codex unused unused unused unused continue --yes 2>"$error_file"; then
+if _hcom_launch_team cont:hcom unused unused unused unused continue --yes 2>"$error_file"; then
 	fail 'in-progress default ignored a checkout error'
 fi
-[[ "$(<"$error_file")" == $'\nteam:codex: worktree git-binding-failed' ]] || fail 'in-progress default did not print the Progress error'
+[[ "$(<"$error_file")" == $'\ncont:hcom: worktree git-binding-failed' ]] || fail 'in-progress default did not print the Progress error'
 unset HCOM_FIXTURE_ONLY_TASK_ID
 HCOM_FIXTURE_NEXT_STATUS=ready
 unset HCOM_FIXTURE_WORKTREE_ERROR
 prior_pane_calls="$pane_calls"
 export HCOM_FIXTURE_ENSURE_ERROR=unresolved-dependencies
 : > "$HCOM_FIXTURE_WORKTREE_CALLS"
-if _hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes 2>"$error_file"; then
+if _hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes 2>"$error_file"; then
 	fail 'ensure failure launched a team'
 fi
 [[ "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == $'get tsk_A_B\nensure tsk_A_B' ]] || fail 'ensure failure did not follow a missing checkout'
-[[ "$(<"$error_file")" == $'\nteam:codex: worktree unresolved-dependencies' ]] || fail 'ensure failure did not print the Progress error'
+[[ "$(<"$error_file")" == $'\ncont:hcom: worktree unresolved-dependencies' ]] || fail 'ensure failure did not print the Progress error'
 [[ "$pane_calls" == "$prior_pane_calls" ]] || fail 'ensure failure came after pane creation'
 unset HCOM_FIXTURE_ENSURE_ERROR
 
 # A dirty original checkout gives a ready default task its own checkout.
 HCOM_FIXTURE_GIT_DIRTY=1
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'dirty-root continuation'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'dirty-root continuation'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_A__B" ]] || fail 'dirty-root roles did not use the checkout'
 [[ "$launched_team_tags" == "$root_tags" ]] || fail 'dirty-root default changed the root tags'
 export HCOM_FIXTURE_NEXT_STATUS=in-progress
 export HCOM_FIXTURE_ONLY_TASK_ID=tsk_A_B
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'in-progress default continuation'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'in-progress default continuation'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_A__B" ]] || fail 'in-progress default ignored the recorded checkout'
 [[ "$launched_team_tags" == "$root_tags" ]] || fail 'in-progress default changed the root tags'
 HCOM_FIXTURE_NEXT_STATUS=ready
 unset HCOM_FIXTURE_ONLY_TASK_ID
 HCOM_FIXTURE_GIT_DIRTY=0
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'clean-root continuation'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'clean-root continuation'
 [[ -z "$launched_pane_directory" ]] || fail 'clean original checkout did not retain its launch path'
 
 # The root task completes before the secondary task team resumes its checkout.
@@ -1229,7 +1110,7 @@ rm -f "$HCOM_FIXTURE_WORKTREE_STATE_DIR/tsk_A__B"
 if progress worktree get tsk_A_B --json >/dev/null; then
 	fail 'completed root task kept a recorded checkout'
 fi
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_a_B --yes || fail 'task after root completion'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_a_B --yes || fail 'task after root completion'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_a_B" && "$launched_team_tags" != "$root_tags" ]] || fail 'task after root completion lost its own checkout or tags'
 
 # The secondary task completes before the next root task starts.
@@ -1240,7 +1121,7 @@ HCOM_FIXTURE_GIT_DIRTY=1
 if progress worktree get tsk_a_B --json >/dev/null; then
 	fail 'completed secondary task kept a recorded checkout'
 fi
-_hcom_launch_team team:codex unused unused unused unused continue --yes || fail 'root after task completion'
+_hcom_launch_team cont:hcom unused unused unused unused continue --yes || fail 'root after task completion'
 [[ "$launched_pane_directory" == "$fixture_dir/tsk_A_-B" && "$launched_team_tags" == "$root_tags" ]] || fail 'root after task completion lost its own checkout or tags'
 [[ "$(<"$HCOM_FIXTURE_WORKTREE_CALLS")" == *'ensure tsk_A-B' ]] || fail 'root after task completion did not select the next task'
 
@@ -1475,92 +1356,9 @@ unset REX_BLOCK
 assert_command_error 'insights: open Rex to start an insights review.' insights "$insights_report_path"
 [[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'insights touched Rex without a calling pane'
 
-# Invalid close-out arguments and a missing quick task leave the team untouched.
-_hcom_clear_team_scope
-stopped_team_tags=''
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-: > "$HCOM_FIXTURE_WORKTREE_CALLS"
-assert_command_error 'team:done: usage: team:done --team <label>' team:done
-assert_command_error 'team:done: usage: team:done --team <label>' team:done --bad blue
-assert_command_error 'team:done: usage: team:done --team <label>' team:done --team
-assert_command_error 'team:done: no unfinished quick task for team blue.' team:done --team blue
-[[ ! -s "$HCOM_FIXTURE_COMPLETE_CALLS" && ! -s "$HCOM_FIXTURE_WORKTREE_CALLS" && -z "$stopped_team_tags" ]] || fail 'missing quick task changed the team or task'
-
-# A dirty managed checkout must be refused before stopping peers or completing the task.
-export HCOM_FIXTURE_QUICK_STATE=unfinished
-export HCOM_FIXTURE_GIT_DIRTY=1
-: > "$HCOM_FIXTURE_GIT_CALLS"
-assert_command_error "team:done: uncommitted work in $fixture_dir/tsk_quick; commit or discard it before finishing the team." team:done --team blue
-[[ "$(<"$HCOM_FIXTURE_GIT_CALLS")" == "$fixture_dir/tsk_quick --porcelain" && ! -s "$HCOM_FIXTURE_COMPLETE_CALLS" && -z "$stopped_team_tags" ]] || fail 'dirty quick checkout was not refused before side effects'
-
-# A clean checkout stops its task team and completes the task.
-export HCOM_FIXTURE_GIT_DIRTY=0
-team:done --team blue >/dev/null || fail 'clean quick task did not complete'
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick && "$stopped_team_tags" == 'Agents-quick-blue-orchestrator|Agents-quick-blue-reviewer|Agents-quick-blue-implementer|Agents-quick-blue-scout' ]] || fail 'clean quick task did not stop its peers and complete'
-
-# A completion error is reported after the team has stopped.
-export HCOM_FIXTURE_COMPLETE_ERROR=1
-stopped_team_tags=''
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-assert_command_error 'team:done: task completion failed' team:done --team blue
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick && -n "$stopped_team_tags" ]] || fail 'completion error happened before the team stopped'
-unset HCOM_FIXTURE_COMPLETE_ERROR
-
-# The stop scope uses the checkout folder even when the project slug is invalid.
-export HCOM_FIXTURE_PROJECT_SLUG=Bad_Project
-stopped_team_tags=''
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-team:done --team blue >/dev/null || fail 'unused project slug blocked team completion'
-[[ -n "$stopped_team_tags" && "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick ]] || fail 'project slug changed stop targeting or completion'
-unset HCOM_FIXTURE_PROJECT_SLUG
-
-# A quick task without a managed checkout still stops its peers and completes.
-export HCOM_FIXTURE_NO_QUICK_CHECKOUT=1
-stopped_team_tags=''
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-: > "$HCOM_FIXTURE_GIT_CALLS"
-team:done --team blue >/dev/null || fail 'quick task without a checkout did not complete'
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick && -n "$stopped_team_tags" && ! -s "$HCOM_FIXTURE_GIT_CALLS" ]] || fail 'checkout-less quick task skipped its stop or completion'
-
-# A recorded checkout whose folder has gone can still be completed.
-unset HCOM_FIXTURE_NO_QUICK_CHECKOUT
-mv "$fixture_dir/tsk_quick" "$fixture_dir/removed-quick"
-export HCOM_FIXTURE_COMPLETE_REMOVED=1
-stopped_team_tags=''
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-: > "$HCOM_FIXTURE_GIT_CALLS"
-team:done --team blue >/dev/null || fail 'quick task with a missing checkout folder did not complete'
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick && -n "$stopped_team_tags" && ! -s "$HCOM_FIXTURE_GIT_CALLS" ]] || fail 'missing checkout folder blocked the stop or completion'
-
-# Completion reports commits that remain unmerged after the folder is gone.
-export HCOM_FIXTURE_UNMERGED_COMMITS=2
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-assert_command_error 'team:done: task completed, but 2 commits were not merged. Run from a checkout of main: git merge quick-blue' team:done --team blue
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick ]] || fail 'unmerged commits blocked task completion'
-export HCOM_FIXTURE_UNMERGED_COMMITS=1
-assert_command_error 'team:done: task completed, but 1 commit was not merged. Run from a checkout of main: git merge quick-blue' team:done --team blue
-unset HCOM_FIXTURE_UNMERGED_COMMITS
-
-# Completion reports an error when it cannot count the unmerged commits.
-export HCOM_FIXTURE_COUNT_ERROR=1
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-assert_command_error 'team:done: task completed, but could not count unmerged commits: could not count commits. Run from a checkout of main: git merge quick-blue' team:done --team blue
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick ]] || fail 'commit count error blocked task completion'
-export HCOM_FIXTURE_BASE_BRANCH=''
-assert_command_error "team:done: task completed, but could not count unmerged commits: could not count commits. Find the task's base branch checkout, then run: git merge quick-blue" team:done --team blue
-unset HCOM_FIXTURE_BASE_BRANCH
-unset HCOM_FIXTURE_COUNT_ERROR HCOM_FIXTURE_COMPLETE_REMOVED
-mv "$fixture_dir/removed-quick" "$fixture_dir/tsk_quick"
-
-# Progress may complete the task while leaving checkout clean-up for a manual retry.
-export HCOM_FIXTURE_COMPLETE_PENDING=1
-: > "$HCOM_FIXTURE_COMPLETE_CALLS"
-assert_command_error 'team:done: task completed, but checkout cleanup is pending: rebase conflict. Run: progress worktree cleanup tsk_quick' team:done --team blue
-[[ "$(<"$HCOM_FIXTURE_COMPLETE_CALLS")" == tsk_quick ]] || fail 'pending checkout clean-up did not complete the task'
-
 : > "$HCOM_FIXTURE_REX_CALLS"
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":"Plain session"}]}'
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex || fail 'Rex team tab creation'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex || fail 'Rex team tab creation'
 [[ "${reply[2]}" == 'fixture-origin-session' && "${reply[3]}" == 'window:new' ]] || fail 'Rex tab session and ID were not returned'
 [[ "$(<"$XDG_STATE_HOME/hcom-team/fixture-origin-session/window:new/reviewer")" == '# hcom-team-role-v2 codex auto 2'$'\n''HCOM_TEAM_LABEL=fixture-task HCOM_TEAM_PROJECT_TAG=Fixture reviewer:codex '* ]] || fail 'reviewer reset command lost its agent, account or team scope'
 [[ "$(<"$XDG_STATE_HOME/hcom-team/fixture-origin-session/window:new/implementer")" == '# hcom-team-role-v2 codex auto 1'$'\n''HCOM_TEAM_LABEL=fixture-task HCOM_TEAM_PROJECT_TAG=Fixture implementer '* ]] || fail 'implementer reset command lost its agent, account or team scope'
@@ -1615,7 +1413,7 @@ harsh_prompt="$(_hcom_team_startup_facts "$fixture_dir/project" tsk_A_B '{"ok":t
 unset HCOM_FIXTURE_HANDOFF_FILE
 [[ "$harsh_prompt" == *"$harsh_text"* ]] || fail 'startup facts changed the harsh handoff'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex "$harsh_prompt" 1 codex tsk_A_B || fail 'long handoff pane creation'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex "$harsh_prompt" 1 codex tsk_A_B || fail 'long handoff pane creation'
 orchestrator_send="$(grep '^send -s fixture-origin-session -b block:new ' "$HCOM_FIXTURE_REX_CALLS")"
 [[ "$orchestrator_send" == "send -s fixture-origin-session -b block:new source ${(qq)saved_orchestrator_command}" && "${#orchestrator_send}" -lt 1024 ]] || fail 'long handoff produced a long typed command'
 (
@@ -1630,7 +1428,7 @@ export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-ses
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
 long_prompt="$(printf '%01500d' 0)"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex "$long_prompt" 1 codex tsk_A_B || fail 'unused current Rex session reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex "$long_prompt" 1 codex tsk_A_B || fail 'unused current Rex session reuse'
 [[ "${reply[2]}" == fixture-origin-session ]] || fail 'current Rex session ID was not returned'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'block rename -s fixture-origin-session block:origin orchestrator'*'session rename fixture-origin-session Fixture'*'window rename -s fixture-origin-session window:origin Fixture task'*'split -s fixture-origin-session -b block:origin --split=right'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'block call process -s fixture-origin-session -b block:origin'* ]] || fail 'unused current session was not relabelled and split'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'split -s fixture-origin-session -b block:reviewer --split=below --ratio 50 --label scout --focus=false --json'*'api call -s fixture-origin-session session.resize_pane {"direction":"horizontal","before_block_id":"block:origin","after_block_id":"block:implementer","ratio":0.67}'*'api call -s fixture-origin-session session.resize_pane {"direction":"vertical","before_block_id":"block:implementer","after_block_id":"block:reviewer","ratio":0.33}'*'api call -s fixture-origin-session session.resize_pane {"direction":"vertical","before_block_id":"block:reviewer","after_block_id":"block:scout","ratio":0.5}'* ]] || fail 'reused Rex tab did not get the new-tab pane proportions'
@@ -1659,7 +1457,7 @@ assert_no_role_title "$(<"$saved_orchestrator_command")" 'saved orchestrator com
 
 # A taskless team in a main-checkout subfolder leaves that pane in the subfolder.
 mkdir -p "$HCOM_FIXTURE_MAIN_CHECKOUT/subfolder"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$HCOM_FIXTURE_MAIN_CHECKOUT/subfolder" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'main checkout pane creation'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$HCOM_FIXTURE_MAIN_CHECKOUT/subfolder" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'main checkout pane creation'
 saved_orchestrator_command="$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/orchestrator"
 (
 	orchestrator:codex() { return 0; }
@@ -1669,7 +1467,7 @@ saved_orchestrator_command="$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/or
 ) || fail 'main checkout pane command did not finish'
 
 # A team without a task still returns from a linked worktree.
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$checkout_path" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'taskless worktree pane creation'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$checkout_path" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'taskless worktree pane creation'
 saved_orchestrator_command="$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/orchestrator"
 (
 	orchestrator:codex() { return 0; }
@@ -1680,25 +1478,25 @@ saved_orchestrator_command="$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/or
 # An unnamed session takes the repository name when the launcher is its sole pane.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":""}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'unnamed launcher session reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'unnamed launcher session reuse'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'session rename fixture-origin-session Fixture'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'window new'* ]] || fail 'unnamed launcher session kept its old name'
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":"Plain session"}]}'
 
 # A team without a task also builds in an unused current tab and resizes its panes to match a new tab's layout.
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'bare team current Rex session reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'bare team current Rex session reuse'
 [[ "${reply[2]}" == fixture-origin-session && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'session rename fixture-origin-session Fixture'*'window rename -s fixture-origin-session window:origin Team'*'split -s fixture-origin-session -b block:origin --split=right'*'api call -s fixture-origin-session session.resize_pane'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* ]] || fail 'bare team did not reuse and resize the unused tab'
 
 # A team without a task opens a new tab when the current tab has two panes.
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"},{"block_id":"block:other","window_id":"window:origin","label":"other"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'bare team busy tab fallback'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'bare team busy tab fallback'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Team -c '*'--focus=false --json'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session rename fixture-origin-session'* && "$(grep -c 'session.resize_pane' "$HCOM_FIXTURE_REX_CALLS")" == 3 ]] || fail 'bare team did not open and resize a new tab'
 
 # A launcher pane without a tab ID opens a new tab even when older teams are ambiguous.
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","label":"shell"},{"block_id":"block:older-a","label":"orchestrator"},{"block_id":"block:older-b","label":"orchestrator"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'launcher without a tab ID'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'launcher without a tab ID'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Team -c '*'--focus=false --json'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session rename fixture-origin-session'* ]] || fail 'launcher without a tab ID did not open a new tab'
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"}]}'
 
@@ -1707,8 +1505,8 @@ export REX_SESSION=fixture-resize-failure
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-resize-failure","label":"Plain session"}]}'
 export HCOM_FIXTURE_REX_RESIZE_FAIL=1
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_resize_failure 2>"$error_file" || fail 'resize failure stopped the team launch'
-[[ "$(<"$error_file")" == 'team:codex: Rex panes could not be resized; the team is starting anyway.' ]] || fail 'resize failure did not give one warning'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_resize_failure 2>"$error_file" || fail 'resize failure stopped the team launch'
+[[ "$(<"$error_file")" == 'cont:hcom: Rex panes could not be resized; the team is starting anyway.' ]] || fail 'resize failure did not give one warning'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'api call -s fixture-resize-failure session.resize_pane'* && "$(grep -c '^send-key .* enter$' "$HCOM_FIXTURE_REX_CALLS")" == 4 && "${reply[2]}" == fixture-resize-failure ]] || fail 'resize failure did not start all four roles'
 unset HCOM_FIXTURE_REX_RESIZE_FAIL
 export REX_SESSION=fixture-origin-session
@@ -1716,13 +1514,13 @@ export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-ses
 
 # A plain tab can be reused without inspecting its launcher pane process.
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'plain tab reuse without launcher pane lookup'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'plain tab reuse without launcher pane lookup'
 [[ "${reply[2]}" == fixture-origin-session && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'session rename fixture-origin-session Fixture'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'block call process -s fixture-origin-session -b block:origin'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* ]] || fail 'plain tab reuse inspected the launcher pane or opened a new tab'
 
 # More than one pane opens a new tab in the current session.
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"},{"block_id":"block:other","window_id":"window:origin","label":"other"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'multi-pane current session fallback'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'multi-pane current session fallback'
 [[ "${reply[2]}" == fixture-origin-session && "${reply[3]}" == window:new ]] || fail 'busy tab returned the wrong session or tab'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Fixture task -c '*'--focus=false --json'* ]] || fail 'busy tab did not open a new tab in the current session'
 if grep -Eq '^(session rename fixture-origin-session|new )' "$HCOM_FIXTURE_REX_CALLS"; then
@@ -1732,32 +1530,32 @@ fi
 # A free launcher tab stays reusable when another tab shares its session.
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"},{"block_id":"block:other","window_id":"window:other","label":"other"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'other tab in current session fallback'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'other tab in current session fallback'
 [[ "${reply[2]}" == fixture-origin-session && "${reply[3]}" == window:origin && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'block rename -s fixture-origin-session block:origin orchestrator'*'window rename -s fixture-origin-session window:origin Fixture task'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session rename fixture-origin-session'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'window new'* ]] || fail 'free tab in a multi-pane session was not reused without renaming the session'
 
 # A named repository session gets a new tab when the launcher's tab is busy.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":"Plain session"},{"session_id":"session:repo","label":"Fixture"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'repository session new tab'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'repository session new tab'
 [[ "${reply[2]}" == session:repo && "${reply[3]}" == window:new && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s session:repo Fixture task -c '*'--focus=false --json'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session rename'* ]] || fail 'repository session was not reused with a new tab'
 
 # A plain free tab yields to a repository session elsewhere.
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'repository session preferred to plain tab'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'repository session preferred to plain tab'
 [[ "${reply[2]}" == session:repo && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s session:repo Fixture task'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session rename fixture-origin-session'* ]] || fail 'plain tab displaced the repository session'
 
 # The launcher's named session wins when more than one has the repository name.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"session:first","label":"Fixture"},{"session_id":"fixture-origin-session","label":"Fixture"}]}'
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"},{"block_id":"block:other","window_id":"window:origin","label":"other"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'launcher repository session choice'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'launcher repository session choice'
 [[ "${reply[2]}" == fixture-origin-session && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Fixture task'* ]] || fail 'launcher repository session did not win'
 
 # Without a launcher session, the first named repository session wins.
 unset REX_SESSION REX_BLOCK
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'first repository session choice'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'first repository session choice'
 [[ "${reply[2]}" == session:first && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s session:first Fixture task'* ]] || fail 'first repository session did not win'
 export REX_SESSION=fixture-origin-session REX_BLOCK=block:origin
 
@@ -1766,7 +1564,7 @@ export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-ses
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"orchestrator"},{"block_id":"block:old-implementer","window_id":"window:origin","label":"implementer"},{"block_id":"block:old-reviewer","window_id":"window:origin","label":"reviewer"},{"block_id":"block:old-scout","window_id":"window:origin","label":"scout"}]}'
 print -r -- $'fixture-origin-session\nwindow:origin' > "$XDG_STATE_HOME/hcom-team/tasks/tsk_stopped"
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'idle stopped tab reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'idle stopped tab reuse'
 placement_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"
 [[ "${reply[2]}" == fixture-origin-session && "${reply[3]}" == window:origin && "$placement_calls" == *'block close block:old-implementer -s fixture-origin-session'*'block close block:old-reviewer -s fixture-origin-session'*'block close block:old-scout -s fixture-origin-session'*'split -s fixture-origin-session -b block:origin --split=right --ratio 33 --label implementer'*'split -s fixture-origin-session -b block:implementer --split=below --ratio 67 --label reviewer'*'split -s fixture-origin-session -b block:reviewer --split=below --ratio 50 --label scout'* && "$placement_calls" != *'window new'* ]] || fail 'stopped tab did not finish with one pane per role'
 [[ "$(print -r -- "$placement_calls" | grep -c '^block close ')" == 3 && "$(print -r -- "$placement_calls" | grep -c '^split ')" == 3 ]] || fail 'stopped tab kept an old role pane or created an extra pane'
@@ -1776,7 +1574,7 @@ print -r -- $'fixture-origin-session\nwindow:origin' > "$XDG_STATE_HOME/hcom-tea
 export HCOM_FIXTURE_REX_CLOSE_ERROR_BLOCK=block:old-implementer
 : > "$HCOM_FIXTURE_REX_CALLS"
 export HCOM_FIXTURE_REX_WINDOWS='{"windows":[{"window_id":"window:origin","label":"Fixture tab"}]}'
-HCOM_TEAM_PROJECT_TAG=Fixture assert_command_error "team:codex: the implementer pane in the 'Fixture tab' tab could not be closed, so no new panes were opened. Close it in Rex, then try again." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B
+HCOM_TEAM_PROJECT_TAG=Fixture assert_command_error "cont:hcom: the implementer pane in the 'Fixture tab' tab could not be closed, so no new panes were opened. Close it in Rex, then try again." _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'split '* ]] || fail 'a failed pane close still created new role panes'
 unset HCOM_FIXTURE_REX_CLOSE_ERROR_BLOCK HCOM_FIXTURE_REX_WINDOWS
 
@@ -1784,7 +1582,7 @@ unset HCOM_FIXTURE_REX_CLOSE_ERROR_BLOCK HCOM_FIXTURE_REX_WINDOWS
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"orchestrator"},{"block_id":"block:other-shell","window_id":"window:origin","label":"shell"}]}'
 print -r -- $'fixture-origin-session\nwindow:origin' > "$XDG_STATE_HOME/hcom-team/tasks/tsk_stopped"
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'unlabelled shell tab fallback'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'unlabelled shell tab fallback'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Fixture task'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'block close block:other-shell'* ]] || fail 'unlabelled shell was taken as an old team pane'
 
 # A running role pane also sends the team to a new tab.
@@ -1792,7 +1590,7 @@ export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id
 print -r -- $'fixture-origin-session\nwindow:origin' > "$XDG_STATE_HOME/hcom-team/tasks/tsk_stopped"
 export HCOM_FIXTURE_REX_PROCESS=claude
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'busy leftover tab fallback'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_A_B || fail 'busy leftover tab fallback'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Fixture task'* ]] || fail 'running pane did not force a new tab'
 unset HCOM_FIXTURE_REX_PROCESS
 trash "$XDG_STATE_HOME/hcom-team/tasks/tsk_stopped" >/dev/null
@@ -1869,19 +1667,19 @@ done
 unset HCOM_FIXTURE_REX_SEND_ERROR_BLOCK
 unfunction fixture_orchestrator
 print -r -- session:fixture > "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"
-_hcom_launch_team team:codex unused unused unused unused continue --task tsk_A_B --yes || fail 'task session bookmark relaunch'
+_hcom_launch_team cont:hcom unused unused unused unused continue --task tsk_A_B --yes || fail 'task session bookmark relaunch'
 [[ "$replaced_session_id" == session:fixture ]] || fail 'task relaunch ignored the stored session ID from another shell'
 
 # A Claude startup hook can rename the session; its stored ID still finds the panes.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"session:fixture","label":"renamed by Claude"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex || fail 'renamed Rex session reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex || fail 'renamed Rex session reuse'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'block ls -s session:fixture --json'*'block call process -s session:fixture -b block:orchestrator'*'focus -s session:fixture block:orchestrator'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session kill'* ]] || fail 'stored session ID was not reused'
 
 # A busy role pane stops relaunch before any command is typed.
 export HCOM_FIXTURE_REX_PROCESS=claude
 : > "$HCOM_FIXTURE_REX_CALLS"
-assert_command_error "team:codex: the orchestrator pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex
+assert_command_error "cont:hcom: the orchestrator pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force." _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'send '* ]] || fail 'busy pane received a launch command'
 : > "$HCOM_FIXTURE_REX_CALLS"
 HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex '' auto 1 || fail 'forced relaunch over a busy pane'
@@ -1891,14 +1689,14 @@ unset HCOM_FIXTURE_REX_PROCESS
 # A missing scout pane is created beneath the reviewer in the reused session.
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:orchestrator","label":"orchestrator"},{"block_id":"block:implementer","label":"implementer"},{"block_id":"block:reviewer","label":"reviewer"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex || fail 'missing Rex scout pane creation'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex || fail 'missing Rex scout pane creation'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'split -s session:fixture -b block:reviewer --split=below --ratio 50 --label scout'* ]] || fail 'missing scout pane was not restored'
 unset HCOM_FIXTURE_REX_BLOCKS
 
 # A failed split identifies the Rex session that needs manual inspection.
 export HCOM_FIXTURE_REX_SPLIT_FAIL=1
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":"Plain session"},{"session_id":"session:fixture","label":"renamed by Claude"}]}'
-assert_command_error 'team:codex: team session fixture-origin-session was left partly built.' _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex
+assert_command_error 'cont:hcom: team session fixture-origin-session was left partly built.' _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex
 unset HCOM_FIXTURE_REX_SPLIT_FAIL
 
 # Records each path moved to the trash so tests can check what was removed.
@@ -1912,11 +1710,11 @@ print -r -- fixture-origin-session > "$XDG_STATE_HOME/hcom-team/tasks/tsk_other_
 : > "$HCOM_FIXTURE_REX_CALLS"
 : > "$fixture_dir/trashed"
 export HCOM_FIXTURE_REX_SPLIT_FAIL=1
-assert_command_error 'team:codex: team session fixture-origin-session was left partly built.' _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B
+assert_command_error 'cont:hcom: team session fixture-origin-session was left partly built.' _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B
 [[ -f "$XDG_STATE_HOME/hcom-team/tasks/tsk_other_task" && ! -s "$fixture_dir/trashed" ]] || fail 'saved task record was removed before team panes were built'
 unset HCOM_FIXTURE_REX_SPLIT_FAIL
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'plain tab reuse with another task record'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task '' 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'plain tab reuse with another task record'
 [[ "${reply[2]}" == fixture-origin-session && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* ]] || fail 'plain tab was not reused'
 trash "$XDG_STATE_HOME/hcom-team/fixture-origin-session/window:origin" >/dev/null
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"orchestrator"}]}'
@@ -1929,7 +1727,7 @@ export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-ses
 mkdir -p "$XDG_STATE_HOME/hcom-team/session:fixture"
 : > "$HCOM_FIXTURE_REX_CALLS"
 print -r -- session:fixture > "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'closed Rex session replacement'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'closed Rex session replacement'
 grep -Fxq "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B" "$fixture_dir/trashed" || fail 'closed task record was not discarded'
 grep -Fxq "$XDG_STATE_HOME/hcom-team/session:fixture" "$fixture_dir/trashed" || fail 'closed session commands were not discarded'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s fixture-origin-session Fixture task -c '*'--focus=false --json'* ]] || fail 'closed session did not open a tab in the current session'
@@ -1943,7 +1741,7 @@ export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-ses
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:origin","window_id":"window:origin","label":"shell"}]}'
 print -r -- session:fixture > "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'closed saved session current-pane reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:fixture 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B || fail 'closed saved session current-pane reuse'
 [[ "${reply[2]}" == fixture-origin-session && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'session rename fixture-origin-session Fixture'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* && "$(<"$fixture_dir/trashed")" == *"$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"* ]] || fail 'closed saved session prevented current-pane reuse'
 unset REX_BLOCK HCOM_FIXTURE_REX_BLOCKS
 
@@ -1955,7 +1753,7 @@ print -r -- fixture-origin-session > "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"
 : > "$HCOM_FIXTURE_REX_CALLS"
 fixture_create_panes_definition="${functions[_hcom_team_create_panes]}"
 functions[_hcom_team_create_panes]="${functions[_hcom_team_create_panes_real]}"
-_hcom_launch_team team:codex orchestrator:codex reviewer:codex implementer scout continue --task tsk_A_B --yes || fail 'saved current Rex session reuse'
+_hcom_launch_team cont:hcom orchestrator:codex reviewer:codex implementer scout continue --task tsk_A_B --yes || fail 'saved current Rex session reuse'
 functions[_hcom_team_create_panes]="$fixture_create_panes_definition"
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'block ls -s fixture-origin-session --json'*'block rename -s fixture-origin-session block:origin orchestrator'*'session rename fixture-origin-session Agents'*'window rename -s fixture-origin-session window:origin Continue parallel task teams'*'split -s fixture-origin-session -b block:origin --split=right'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* ]] || fail 'saved current session was not reused as the team session'
 [[ "$(<"$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B")" == $'fixture-origin-session\nwindow:origin' ]] || fail 'task was not saved to its reused tab'
@@ -1965,14 +1763,14 @@ export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-ses
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:orchestrator","window_id":"window:older","label":"orchestrator"},{"block_id":"block:implementer","window_id":"window:older","label":"implementer"},{"block_id":"block:reviewer","window_id":"window:older","label":"reviewer"},{"block_id":"block:scout","window_id":"window:older","label":"scout"}]}'
 print -r -- $'fixture-origin-session\nwindow:older' > "$XDG_STATE_HOME/hcom-team/tasks/tsk_older_fixture"
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task fixture-origin-session 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_older_fixture || fail 'older team tab reuse'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task fixture-origin-session 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_older_fixture || fail 'older team tab reuse'
 [[ "${reply[2]}" == fixture-origin-session && "${reply[3]}" == window:older && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window focus window:older -s fixture-origin-session'*'window rename -s fixture-origin-session window:older Fixture task'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session rename fixture-origin-session'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'window new'* ]] || fail 'older team tab was not focused and renamed in place'
 
 # A saved tab with one pane keeps its session name when another session has the repository name.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":"Fixture · older task"},{"session_id":"session:repo","label":"Fixture"}]}'
 export HCOM_FIXTURE_REX_BLOCKS='{"blocks":[{"block_id":"block:orchestrator","window_id":"window:older","label":"orchestrator"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task fixture-origin-session 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_older_fixture || fail 'saved sole-pane tab with another repository session'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task fixture-origin-session 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_older_fixture || fail 'saved sole-pane tab with another repository session'
 grep -Fxq 'window focus window:older -s fixture-origin-session' "$HCOM_FIXTURE_REX_CALLS" || fail 'saved sole-pane tab was not focused'
 if grep -q '^session rename fixture-origin-session ' "$HCOM_FIXTURE_REX_CALLS"; then
 	fail 'saved sole-pane session took a name held by another session'
@@ -1981,7 +1779,7 @@ fi
 # A saved tab with one pane names its session after the repository when that name is free.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"fixture-origin-session","label":"Fixture · older task"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task fixture-origin-session 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_older_fixture || fail 'saved sole-pane tab without another repository session'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task fixture-origin-session 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_older_fixture || fail 'saved sole-pane tab without another repository session'
 grep -Fxq 'window focus window:older -s fixture-origin-session' "$HCOM_FIXTURE_REX_CALLS" || fail 'saved sole-pane tab was not focused'
 grep -Fxq 'session rename fixture-origin-session Fixture' "$HCOM_FIXTURE_REX_CALLS" || fail 'saved sole-pane session kept its older name'
 trash "$XDG_STATE_HOME/hcom-team/tasks/tsk_older_fixture" >/dev/null
@@ -1994,14 +1792,14 @@ mkdir -p "$XDG_STATE_HOME/hcom-team/session:orphan"
 print -r -- session:orphan > "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B"
 export HCOM_FIXTURE_REX_BUSY_BLOCK=block:scout
 : > "$HCOM_FIXTURE_REX_CALLS"
-assert_command_error "team:codex: the scout pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force." _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:orphan 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B
+assert_command_error "cont:hcom: the scout pane in the 'Team' tab is still running something. Stop its agent first. If the pane is already at a shell prompt, run the same cont:hcom command again with --force." _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:orphan 2 1 2 codex codex codex orchestrator:codex 'Continue fixture task.' 1 codex tsk_A_B
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'new '* && -f "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B" ]] || fail 'busy orphan session was replaced'
 unset HCOM_FIXTURE_REX_BUSY_BLOCK
 : > "$HCOM_FIXTURE_REX_CALLS"
 # Run the public launcher so the test also checks that it saves the new tab for the task.
 fixture_create_panes_definition="${functions[_hcom_team_create_panes]}"
 functions[_hcom_team_create_panes]="${functions[_hcom_team_create_panes_real]}"
-_hcom_launch_team team:codex orchestrator:codex reviewer:codex implementer scout continue --task tsk_A_B --yes || fail 'orphan Rex session replacement'
+_hcom_launch_team cont:hcom orchestrator:codex reviewer:codex implementer scout continue --task tsk_A_B --yes || fail 'orphan Rex session replacement'
 functions[_hcom_team_create_panes]="$fixture_create_panes_definition"
 grep -Fxq "$XDG_STATE_HOME/hcom-team/session:orphan" "$fixture_dir/trashed" || fail 'orphan team commands were not discarded'
 grep -Fxq "$XDG_STATE_HOME/hcom-team/tasks/tsk_A_B" "$fixture_dir/trashed" || fail 'orphan task record was not discarded'
@@ -2160,7 +1958,7 @@ cleanup tsk_legacy >/dev/null || fail 'cleanup of an older team whose tab closed
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'block close block:b-'* && ! -e "$XDG_STATE_HOME/hcom-team/tasks/tsk_legacy" && -f "$XDG_STATE_HOME/hcom-team/tasks/tsk_team_b" && "$(<"$XDG_STATE_HOME/hcom-team/session:shared/window:b/scout")" == team:b-scout ]] || fail 'older team cleanup touched the remaining team'
 print -r -- session:shared > "$XDG_STATE_HOME/hcom-team/tasks/tsk_legacy"
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:shared 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_legacy || fail 'relaunch of an older team whose tab closed'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:shared 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_legacy || fail 'relaunch of an older team whose tab closed'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s session:shared Fixture task -c '*'--focus=false --json'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'block call process -s session:shared -b block:b-'* && -f "$XDG_STATE_HOME/hcom-team/tasks/tsk_team_b" && "$(<"$XDG_STATE_HOME/hcom-team/session:shared/window:b/scout")" == team:b-scout ]] || fail 'older team relaunch adopted the remaining team'
 
 # An older team's cleanup leaves a newer team's idle panes when the newer team's orchestrator pane has closed.
@@ -2178,7 +1976,7 @@ _hcom_team_older_tab session:no-folder '{"blocks":[{"block_id":"block:only","lab
 printf 'session:shared\nwindow:gone\n' > "$XDG_STATE_HOME/hcom-team/tasks/tsk_closed_tab"
 mkdir -p "$XDG_STATE_HOME/hcom-team/session:shared/window:gone"
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:shared 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_closed_tab || fail 'relaunch after a saved tab closed'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" fixture-task session:shared 2 1 2 codex codex codex orchestrator:codex '' 1 codex tsk_closed_tab || fail 'relaunch after a saved tab closed'
 [[ "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s session:shared Fixture task -c '*'--focus=false --json'* && ! -e "$XDG_STATE_HOME/hcom-team/tasks/tsk_closed_tab" && ! -e "$XDG_STATE_HOME/hcom-team/session:shared/window:gone" ]] || fail 'closed saved tab blocked relaunch or kept its state'
 printf 'session:shared\nwindow:gone\n' > "$XDG_STATE_HOME/hcom-team/tasks/tsk_closed_tab"
 mkdir -p "$XDG_STATE_HOME/hcom-team/session:shared/window:gone"
@@ -2272,12 +2070,12 @@ unset HCOM_FIXTURE_REX_SESSIONS
 # Forced teams save the account selected by the launching shell.
 export HCOM_FIXTURE_REX_SESSIONS='{"sessions":[{"session_id":"session:old-root","label":"Fixture"}]}'
 : > "$HCOM_FIXTURE_REX_CALLS"
-CLAUDE_CONFIG_DIR="$HOME/.claude-2" HCOM_ACCOUNT=2 HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:claude reviewer implementer:claude scout:claude "$fixture_dir/project" '' '' '' '' '' claude claude claude orchestrator:claude '' '' claude '' forced || fail 'forced Rex team session creation'
+CLAUDE_CONFIG_DIR="$HOME/.claude-2" HCOM_ACCOUNT=2 HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer implementer:claude scout:claude "$fixture_dir/project" '' '' '' '' '' claude claude claude orchestrator:claude '' '' claude '' forced || fail 'forced Rex team session creation'
 [[ "$(<"$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/scout")" == '# hcom-team-role-v2 claude forced 2'$'\n'*'scout:claude '*$'\n'*'scout '* ]] || fail 'Claude team did not save its account and both scout commands'
 
 # Root teams use the repository session when one is already open.
 : > "$HCOM_FIXTURE_REX_CALLS"
-HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real team:codex reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'root Rex session creation'
+HCOM_TEAM_PROJECT_TAG=Fixture _hcom_team_create_panes_real cont:hcom reviewer:codex implementer scout "$fixture_dir/project" '' '' 2 1 2 codex codex codex orchestrator:codex '' 1 codex || fail 'root Rex session creation'
 [[ "${reply[2]}" == session:old-root && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *'window new -s session:old-root Team -c '*'--focus=false --json'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'session kill'* ]] || fail 'root team did not reuse the repository session'
 reviewer_saved="$(<"$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/reviewer")"
 implementer_saved="$(<"$XDG_STATE_HOME/hcom-team/${reply[2]}/${reply[3]}/implementer")"
@@ -2598,4 +2396,4 @@ fi
 [[ "$(<"$fixture_dir/reset-error")" == *"the reviewer pane in the 'Team' tab did not return to a shell prompt. Stop the agent there, or close the pane in Rex."* && "$(<"$fixture_dir/reset-output")" == *'restarted implementer; ready as ready-implementer.'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'send -s fixture-origin-session -b block:reviewer '* ]] || fail 'all-peer reset typed into a busy pane or stopped early'
 unset HCOM_FIXTURE_REX_BUSY_BLOCK
 
-print -r -- 'PASS: task address, checkout selection, quick tasks, quick-team completion, refusal before panes, relaunch isolation, stop targeting, solo quota selection, learner team labels, planning duplicates and team labels, insights layout and refusals, Rex pane creation, and team reset'
+print -r -- 'PASS: task address, checkout selection, refusal before panes, relaunch isolation, solo quota selection, learner team labels, planning duplicates and team labels, insights layout and refusals, Rex pane creation, cleanup, and team reset'
