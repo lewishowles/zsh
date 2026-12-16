@@ -256,7 +256,6 @@ print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
 
 source "$repo_root/aliases.hcom-core.zsh"
 source "$repo_root/aliases.hcom-workflow.zsh"
-source "$repo_root/aliases.hcom-team-placement.zsh"
 source "$repo_root/aliases.hcom-team.zsh"
 source "$repo_root/aliases.progress.zsh"
 
@@ -269,7 +268,6 @@ HCOM_FIXTURE_REPO_ROOT="$repo_root" zsh <<'RETAINED'
 source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-core.zsh"
 source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-quota.zsh"
 source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-workflow.zsh"
-source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-team-placement.zsh"
 source "$HCOM_FIXTURE_REPO_ROOT/aliases.hcom-team.zsh"
 source "$HCOM_FIXTURE_REPO_ROOT/aliases.progress.zsh"
 (( $+functions[team-reset] && $+functions[_hcom_team_cleanup_task] )) || exit 1

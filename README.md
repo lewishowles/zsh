@@ -184,7 +184,6 @@ Reports:
 | `aliases.doctor.zsh`       | The `zsh:doctor` health check.                                                                                                |
 | `aliases.hcom-core.zsh`    | Shared HCOM launch helpers, role prompts and tag resolution.                                                                  |
 | `aliases.hcom-team.zsh`    | Team reset and progress task cleanup.                                                                                         |
-| `aliases.hcom-team-placement.zsh` | Holds no functions for now.                                                                                      |
 | `aliases.hcom-learn.zsh`   | Source-learning learner and Scout launchers.                                                                                  |
 | `aliases.hcom-plan.zsh`    | HCOM plan-review launchers and planning-peer prompts.                                                                         |
 | `aliases.hcom-session.zsh` | HCOM agent resolution and stopped-agent session commands.                                                                     |
