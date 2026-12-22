@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Checks cleanup folders, relative databases, kept work, pane closing, and fallback calls.
+# Checks cleanup folders, relative databases, kept work, and fallback calls.
 
 setopt errexit nounset pipefail
 
@@ -114,9 +114,10 @@ git init -q --separate-git-dir "$fixture_dir/separate.git" "$fixture_dir/separat
 only_recorded_checkout="$fixture_dir/separate-checkout"
 cd "$other_checkout"
 [[ -z "$(_progress_cleanup_main_checkout tsk_fixture)" ]] || fail 'cleanup treated a separate Git folder as a main checkout'
-if cleanup tsk_fixture > "$cleanup_output"; then
-	fail 'cleanup unexpectedly succeeded from another project with a separate Git folder'
-fi
+# Exit status from cleanup. The Progress fixture returns 9 when it runs outside the main checkout.
+cleanup_exit_code=0
+cleanup tsk_fixture > "$cleanup_output" || cleanup_exit_code=$?
+[[ "$cleanup_exit_code" == 9 ]] || fail 'cleanup did not pass on the Progress failure status'
 [[ "$(tail -n 1 "$cleanup_calls")" == "$other_checkout|worktree cleanup tsk_fixture" ]] || fail 'cleanup did not call Progress from the caller for a separate Git folder'
 only_recorded_checkout=""
 
@@ -147,49 +148,12 @@ make_worktree equals_database
 cleanup tsk_fixture --database=../progress.db > "$cleanup_output" || fail 'cleanup with an equals relative database path failed'
 [[ "${PWD:A}" == "${other_checkout:A}" && ! -d "$fixture_dir/equals_database" && "$(<"$cleanup_output")" == 'Worktree cleaned' ]] || fail 'cleanup with an equals database path changed the result'
 
-# Records the checkout used for the pane lookup and reports the task's worktree
-# for as long as it exists, as the real lookup does.
-#
-# @param  {string}  ...
-#     Cleanup name, checkout, and task ID supplied by cleanup.
-_hcom_get_launch_checkout() {
-	pane_lookup_checkout="$2"
-	if [[ -d "$current_worktree" ]]; then
-		reply=("$current_worktree")
-	else
-		reply=()
-	fi
-}
-
-# Counts the times cleanup closes the task's idle panes.
-#
-# @param  {string}  ...
-#     Task ID supplied by cleanup.
-_hcom_team_cleanup_task() {
-	(( ++pane_close_count ))
-}
-
-# Checkout most recently supplied to the pane lookup.
-pane_lookup_checkout=""
-# Number of times cleanup has closed the task's idle panes.
-pane_close_count=0
-# Marks the shell as inside Rex, which is when cleanup closes panes.
-export REX_SESSION=fixture
-
-# Pane cleanup uses the main checkout after removal of the caller's worktree.
-make_worktree pane_call
-cd "$current_worktree"
-cleanup tsk_fixture > "$cleanup_output" || fail 'cleanup with team panes failed'
-[[ "${pane_lookup_checkout:A}" == "${fixture_main_checkout:A}" && "$pane_close_count" == 1 && ! -d "$fixture_dir/pane_call" ]] || fail 'cleanup did not close panes using the main checkout'
-
 # A worktree with uncommitted work is kept, and the shell stays in it.
 make_worktree unfinished_call
 touch "$current_worktree/unfinished"
 cd "$current_worktree"
 cleanup tsk_fixture > "$cleanup_output" || fail 'cleanup with uncommitted work failed'
 [[ "${PWD:A}" == "${current_worktree:A}" && -f "$current_worktree/unfinished" && "$(<"$cleanup_output")" == 'Worktree kept' ]] || fail 'cleanup moved the shell or removed uncommitted work'
-[[ "${pane_lookup_checkout:A}" == "${fixture_main_checkout:A}" && "$pane_close_count" == 1 ]] || fail 'cleanup closed panes for a kept worktree'
-unset REX_SESSION
 
 # Calls without a usable task record run Progress from the caller's folder.
 cd "$other_checkout"
@@ -200,4 +164,4 @@ cleanup tsk_missing > "$cleanup_output" || fail 'cleanup with a missing task fai
 [[ "$(tail -n 4 "$cleanup_calls")" == *"$other_checkout|worktree cleanup --help"*"$other_checkout|worktree cleanup --branch old-branch"*"$other_checkout|worktree cleanup"*"$other_checkout|worktree cleanup tsk_missing"* ]] || fail 'fallback cleanup changed the caller folder'
 
 cd "$repo_root"
-print -- 'PASS: cleanup folders, clone selection, separate Git folders, relative databases, pane closing, kept work, and fallback calls'
+print -- 'PASS: cleanup folders, clone selection, separate Git folders, relative databases, kept work, and fallback calls'

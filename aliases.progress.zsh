@@ -10,18 +10,14 @@ alias task="progress task get"
 # @desc  Clean completed tasks and releases
 # @cat   progress
 alias clean="progress task clean --force"
-# @desc  Clean up a completed worktree and its idle teammate panes
+# @desc  Clean up a completed worktree
 # @cat   progress
 # Clears the former cleanup alias before the cleanup function is loaded.
 if (( $+aliases[cleanup] )); then
 	unalias cleanup
 fi
-# Cleans up a task's worktree, then closes the idle teammate panes of the task's
-# Rex team. Cleanup runs from the task's main checkout, so it works from any
-# folder, and the shell moves to the main checkout when cleanup removed the
-# folder it was in. The panes are only closed once Progress has actually
-# removed the task's checkout. That check reads the default Progress database,
-# even when --database names another one.
+# Cleans up a task's worktree from the project's main checkout when it can be
+# found. Moves the shell to the main checkout if cleanup removes its folder.
 #
 # @param  {string}  ...
 #     Arguments passed to progress worktree cleanup.
@@ -30,7 +26,7 @@ cleanup() {
 	local -a cleanup_args=("$@")
 	# Arguments for a cleanup run from the main checkout, with relative database paths made absolute.
 	local -a checkout_args=("$@")
-	# Task named in the arguments, whose team panes are closed afterwards.
+	# Task whose project supplies the main checkout.
 	local task_id=""
 	# Whether the arguments ask for help, so Progress only prints its usage.
 	local show_help=0
@@ -56,13 +52,6 @@ cleanup() {
 		fi
 	else
 		progress worktree cleanup "${cleanup_args[@]}" || return $?
-	fi
-	if [[ -n "$task_id" && -n "${REX_SESSION:-}" ]] && (( ! show_help && $+functions[_hcom_team_cleanup_task] )); then
-		_hcom_get_launch_checkout cleanup "${main_checkout:-$PWD}" "$task_id" || return 1
-		# Progress also succeeds when it keeps a worktree that still has work in it,
-		# and the team stays open for that work.
-		[[ -z "${reply[1]:-}" ]] || return 0
-		_hcom_team_cleanup_task "$task_id"
 	fi
 }
 # Reads cleanup_args and fills in task_id, show_help, branch_cleanup,

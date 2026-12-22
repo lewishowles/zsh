@@ -183,9 +183,7 @@ Reports:
 | `aliases.config.zsh`       | Colour variables and configuration-editing aliases. Loaded first so shared values are available elsewhere.                    |
 | `aliases.discovery.zsh`    | `alias:list`, `alias:find` and `docs:generate` for browsing commands and maintaining this README.                             |
 | `aliases.doctor.zsh`       | The `zsh:doctor` health check.                                                                                                |
-| `aliases.hcom-core.zsh`    | Shared HCOM command errors, account settings and tag resolution.                                                              |
-| `aliases.hcom-team.zsh`    | Team reset and progress task cleanup.                                                                                         |
-| `aliases.hcom-session.zsh` | HCOM agent resolution and stopped-agent session commands.                                                                     |
+| `aliases.hcom-core.zsh`    | Error messages for HCOM quota selection.                                                                                      |
 | `aliases.project.zsh`      | `dev`, `build`, `lint` and `test:*` project commands.                                                                         |
 | `aliases.packages.zsh`     | `deps:*` dependency helpers and `package:*` functions for local `@lewishowles/*` development.                                 |
 | `aliases.tools.zsh`        | Tool aliases, file listings, repository helpers, SVG optimisation and agent setup commands.                                   |
@@ -271,13 +269,6 @@ The pre-commit hook regenerates the command table automatically before each comm
 | --- | --- | --- |
 | `docs:generate` |  | Regenerate the command table in README.md from annotations |
 
-### hcom
-
-| Command | Parameters | Description |
-| --- | --- | --- |
-| `agent:resume` |  | Resume a stopped hcom agent by name (hcom r already replays its stored model/tag/role prompt) |
-| `team-reset` | scout\|implementer\|reviewer\|all | Restart teammates in their Rex panes, switching accounts or agents when usage runs low |
-
 ### node
 
 | Command | Parameters | Description |
@@ -309,7 +300,7 @@ The pre-commit hook regenerates the command table automatically before each comm
 | `chunk` |  | Show details for the given chunk, or the selected next chunk if omitted |
 | `chunks` |  | List chunks for the selected next task, or for another task with --task ID |
 | `clean` |  | Clean completed tasks and releases |
-| `cleanup` |  | Clean up a completed worktree and its idle teammate panes |
+| `cleanup` |  | Clean up a completed worktree |
 | `completed` |  | Complete the given task or chunk, depending on ID format |
 | `inbox` |  | Show the progress inbox messages |
 | `inbox:add` |  | Add a new message to the progress inbox |
