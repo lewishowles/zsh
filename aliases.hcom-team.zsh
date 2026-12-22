@@ -8,49 +8,6 @@ typeset -g _HCOM_TEAM_ROLE_HEADER='# hcom-team-role-v2'
 # HCOM statuses that mean a teammate can still be running.
 typeset -g _HCOM_TEAM_LIVE_STATUSES='["active","listening","blocked"]'
 
-# Reads the task's team address, status and full task record into `reply`.
-# The address starts with the main checkout's folder name, so a team gets
-# the same tags in the checkout and in any of its worktrees. Fails when
-# Progress cannot read the task, the task slug is not safe for a tag, or
-# Git cannot find the main checkout.
-#
-# @param  {string}  command_name
-#     The public command shown in task errors.
-#     Role launchers pass hcom to keep their existing plain message.
-# @param  {string}  working_directory
-#     Checkout containing the project's Progress records.
-# @param  {string}  task_id
-#     Task whose team address is needed.
-_hcom_read_task_team() {
-	local command_name="$1"  # Public command responsible for the task lookup.
-	local working_directory="$2"  # Checkout used for the task lookup.
-	local task_id="$3"  # Exact task ID used to find the Progress record.
-	local task_json  # Selected task and its project record from Progress.
-	local task_slug task_status  # The validated task slug and its status.
-	local checkout_directory checkout_tag  # Main checkout used to name the team.
-
-	if ! task_json="$(cd "$working_directory" && progress task get "$task_id" --json 2>/dev/null)" || ! jq -e --arg task_id "$task_id" '.ok == true and .data.id == $task_id and (.data.slug | type == "string")' >/dev/null 2>&1 <<<"$task_json"; then
-		_hcom_command_error "$command_name" 'could not read task ' "$task_id" ' in ' "$working_directory" '.'
-		return 1
-	fi
-
-	task_slug="$(jq -r '.data.slug' <<<"$task_json")"
-	task_status="$(jq -r '.data.status // ""' <<<"$task_json")"
-	if [[ -z "$task_slug" || "$task_slug" == -* || "$task_slug" == *- || "$task_slug" == *[^a-z0-9-]* ]]; then
-		_hcom_command_error "$command_name" 'invalid Progress task slug: ' "$task_slug"
-		return 1
-	fi
-
-	if ! checkout_directory="$(_hcom_team_main_checkout "$working_directory")"; then
-		_hcom_command_error "$command_name" 'could not find the main checkout for ' "$working_directory" '.'
-		return 1
-	fi
-	# Ignore a tag inherited from a running task team, so the tag comes from this checkout's folder.
-	checkout_tag="$(HCOM_TEAM_PROJECT_TAG="" _hcom_scoped_tag "$command_name" "$checkout_directory")" || return 1
-
-	reply=("$checkout_tag" "$task_slug" "$task_status" "$task_json")
-}
-
 # Checks a Progress worktree response for a task and sets reply to the
 # checkout's folder when that folder exists.
 #
@@ -61,7 +18,6 @@ _hcom_read_task_team() {
 #
 # @param  {string}  command_name
 #     The public command shown in checkout errors.
-#     Role launchers pass hcom to keep their existing plain message.
 # @param  {string}  checkout_json
 #     Response from Progress worktree get or ensure.
 # @param  {string}  task_id
@@ -104,7 +60,7 @@ _hcom_check_checkout_response() {
 # folder, or to an empty string when the task has no checkout yet.
 #
 # Returns 1 after printing an error when Progress fails or a required recorded
-# folder is missing, so the launch stops instead of using the wrong folder.
+# folder is missing, so the caller stops clearing the task's HCOM team.
 #
 # @param  {string}  command_name
 #     The public command shown in checkout errors.
@@ -128,24 +84,6 @@ _hcom_get_launch_checkout() {
 		2) reply=("") ;;
 		*) return 1 ;;
 	esac
-}
-
-# Prints the main checkout of the repository that holds a folder, whether the
-# folder is in that checkout or in one of its linked worktrees.
-# Returns 1 when the folder is not in a normal Git checkout.
-#
-# @param  {string}  working_directory
-#     Folder to look up.
-_hcom_team_main_checkout() {
-	# Folder to look up.
-	local working_directory="$1"
-	# Git directory shared by the repository's worktrees.
-	local common_directory
-
-	common_directory="$(git -C "$working_directory" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
-	[[ "${common_directory:t}" == .git ]] || return 1
-
-	print -r -- "${common_directory:h}"
 }
 
 # Prints the account settings to type before a role's launch command.

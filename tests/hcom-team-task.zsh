@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Checks role launch, workflow panes, team reset, and progress cleanup.
+# Checks role shortcut arguments, team reset, and progress cleanup.
 
 setopt errexit nounset pipefail
 
@@ -9,7 +9,7 @@ unset HCOM_TEAM_LABEL HCOM_TEAM_PROJECT_TAG
 repo_root="${0:A:h:h}"  # Repository containing the alias files under test.
 fixture_dir="$(mktemp -d)"  # Isolated command stubs and agent-list data.
 trap 'rm -rf "$fixture_dir"' EXIT
-mkdir -p "$fixture_dir/bin" "$fixture_dir/Agents" "$fixture_dir/project" "$fixture_dir/worktree-state" "$fixture_dir/tsk_A__B" "$fixture_dir/tsk_a_B" "$fixture_dir/tsk_A_-B" "$fixture_dir/tsk_parked"
+mkdir -p "$fixture_dir/bin" "$fixture_dir/worktree-state"
 
 # Fails with a focused assertion message.
 #
@@ -30,7 +30,7 @@ sleep() {
 	fi
 }
 
-# Supplies task records and active-task IDs without consulting the real project.
+# Supplies cleanup results, recorded worktree paths and task slugs for reset.
 cat > "$fixture_dir/bin/progress" <<'STUB'
 #!/usr/bin/env zsh
 if [[ "$1" == worktree && "$2" == cleanup ]]; then
@@ -39,78 +39,27 @@ if [[ "$1" == worktree && "$2" == cleanup ]]; then
 	print -r -- 'Worktree cleaned'
 	exit 0
 fi
-if [[ "$1" == task && "$2" == list && "$3" == --all && "$4" == --json ]]; then
-	print -r -- '{"ok":true,"data":{"items":[]}}'
-	exit 0
-fi
-if [[ "$1" == task && "$2" == list && "$3" == --status && "$4" == in-progress && "$5" == --all && "$6" == --json ]]; then
-	print -r -- '{"ok":true,"data":{"items":[{"id":"tsk_A_B","title":"First task","status":"in-progress","position":3},{"id":"tsk_a_B","title":"Other task","status":"in-progress","position":1}]}}'
-	exit 0
-fi
-if [[ "$1" == worktree && ( "$2" == get || "$2" == ensure ) && "$4" == --json ]]; then
-	print -r -- "$2 $3" >> "$HCOM_FIXTURE_WORKTREE_CALLS"
-	worktree_key="${3//A/A_}"  # Keeps task IDs that differ only in letter case apart on macOS, where folder names ignore case.
-	worktree_state="$HCOM_FIXTURE_WORKTREE_STATE_DIR/$worktree_key"  # Recorded checkout for this task only.
-	worktree_path="$HCOM_FIXTURE_WORKTREE_ROOT/$worktree_key"  # Managed checkout path for this task only.
-	if [[ "$2" == get && ! -f "$worktree_state" ]]; then
+if [[ "$1" == worktree && "$2" == get && "$4" == --json ]]; then
+	worktree_state="$HCOM_FIXTURE_WORKTREE_STATE_DIR/$3"  # File holding the recorded checkout path.
+	if [[ ! -f "$worktree_state" ]]; then
 		print -r -- '{"ok":false,"error":{"code":"not-found","message":"no managed checkout"}}'
 		exit 1
-	fi
-	if [[ "$2" == ensure ]]; then
-		print -r -- "$worktree_path" > "$worktree_state"
 	fi
 	print -r -- "{\"ok\":true,\"data\":{\"task_id\":\"$3\",\"path\":\"$(<"$worktree_state")\"}}"
 	exit 0
 fi
-[[ "$1" == task && "$2" == get && "$4" == --json ]] || exit 1
-[[ "$3" == tsk_parked ]] && print -r -- "$3" >> "$HCOM_FIXTURE_PARKED_GET_CALLS"
-task_status=ready
-task_title='Selected task'  # Title the preview shows for the named task.
-task_chunks='[]'  # Chunk records returned with the task, as JSON.
-task_overview='Choose the next fixture task.'  # Purpose shown above the chunk list.
-task_done_when='["The fixture work is complete."]'  # Completion criterion shown in the launch prompt.
-task_files='["aliases.hcom-team.zsh","tests/hcom-team-task.zsh"]'  # Files assigned to the fixture task.
-case "$3" in
-	tsk_A_B) task_slug=continue-parallel-task-teams ;;
-	tsk_a_B) task_slug=another-task; task_status=in-progress; task_title='Other task'; task_overview='Finish the fixture work in order.'; task_chunks='[{"id":"chk_pending","title":"Pending chunk","status":"pending","position":3,"description":"Finish the prompt tests.","review_question":"Do the tests cover the prompt?"},{"id":"chk_skipped","title":"Skipped chunk","status":"skipped","position":4,"description":"Do not print skipped details.","review_question":"Do not print this either?"},{"id":"chk_active","title":"Active chunk","status":"active","position":2,"description":"Print the record.","review_question":"Can the team act from it?"},{"id":"chk_done","title":"Finished chunk","status":"done","position":1,"description":"Keep this off the prompt.","review_question":"Keep this off the prompt?"}]' ;;
-	tsk_A-B) task_slug=third-task ;;
-	tsk_ready_two) task_slug=second-ready-task ;;
-	tsk_team_b) task_slug=other-task ;;
-	tsk_legacy) task_slug=older-task ;;
-	tsk_bad_slug) task_slug='Bad_Task' ;;
-	tsk_blocked) task_slug=blocked-task; task_status=blocked ;;
-	tsk_parked) task_slug=parked-task; task_status=parked ;;
-	tsk_needs_decision) task_slug=decision-task; task_status=needs-decision ;;
-	tsk_done) task_slug=finished-task; task_status=done ;;
-	*) print -r -- '{"ok":false}'; exit 1 ;;
-esac
-print -r -- "{\"ok\":true,\"data\":{\"id\":\"$3\",\"title\":\"$task_title\",\"slug\":\"$task_slug\",\"status\":\"$task_status\",\"overview\":\"$task_overview\",\"done_when\":$task_done_when,\"files\":$task_files,\"updated_at\":\"2026-10-19T10:00:00.123456+00:00\",\"chunks\":$task_chunks,\"project\":{\"name\":\"Fixture\",\"slug\":\"${HCOM_FIXTURE_PROJECT_SLUG:-zsh-config}\"}}}"
-STUB
-
-# Resolves the main checkout, reports controlled changes, and logs Git status calls.
-cat > "$fixture_dir/bin/git" <<'STUB'
-#!/usr/bin/env zsh
-if [[ "$1" == -C && "$3" == rev-parse && "$4" == --path-format=absolute && "$5" == --git-common-dir ]]; then
-	[[ "${HCOM_FIXTURE_GIT_LOOKUP_FAIL:-0}" == 1 ]] && exit 1
-	print -r -- "${HCOM_FIXTURE_GIT_COMMON_DIR:-$HCOM_FIXTURE_MAIN_CHECKOUT/.git}"
+if [[ "$1" == task && "$2" == get && "$4" == --json ]]; then
+	case "$3" in
+		tsk_team_b) print -r -- '{"ok":true,"data":{"slug":"other-task"}}' ;;
+		tsk_legacy) print -r -- '{"ok":true,"data":{"slug":"older-task"}}' ;;
+		*) exit 1 ;;
+	esac
 	exit 0
 fi
-if [[ "$1" == -C && "$3" == rev-parse && "$4" == --show-toplevel ]]; then
-	if [[ "$2" == "$HCOM_FIXTURE_MAIN_CHECKOUT" || "$2" == "$HCOM_FIXTURE_MAIN_CHECKOUT/"* ]]; then
-		print -r -- "$HCOM_FIXTURE_MAIN_CHECKOUT"
-	else
-		print -r -- "$2"
-	fi
-	exit 0
-fi
-[[ "$1" == -C && "$3" == status && ( "$4" == --short || "$4" == --porcelain ) ]] || exit 1
-print -r -- "$2 $4" >> "$HCOM_FIXTURE_GIT_CALLS"
-if [[ "${HCOM_FIXTURE_GIT_DIRTY:-0}" == 1 ]]; then
-	print -r -- ' M fixture-file'
-fi
+exit 1
 STUB
 
-# Supplies only the fixture's live HCOM agent records.
+# Supplies live HCOM agent records for team reset.
 cat > "$fixture_dir/bin/hcom" <<'STUB'
 #!/usr/bin/env zsh
 [[ "$1" == list && "$2" == --json ]] || exit 1
@@ -141,7 +90,7 @@ fi
 cat "$HCOM_FIXTURE_AGENTS"
 STUB
 
-# Records Rex calls and answers tab creation and pane splits with fixture IDs.
+# Records Rex calls and supplies session, tab, pane and process fixtures.
 cat > "$fixture_dir/bin/rex" <<'STUB'
 #!/usr/bin/env zsh
 print -r -- "$*" >> "$HCOM_FIXTURE_REX_CALLS"
@@ -154,9 +103,7 @@ case "$1" in
 		fi
 		;;
 	window)
-		if [[ "$2" == new ]]; then
-			print -r -- '{"window_id":"window:new","block_ids":["block:new"]}'
-		elif [[ "$2" == ls ]]; then
+		if [[ "$2" == ls ]]; then
 			if [[ -n "${HCOM_FIXTURE_REX_WINDOWS:-}" ]]; then
 				print -r -- "$HCOM_FIXTURE_REX_WINDOWS"
 			else
@@ -190,27 +137,6 @@ case "$1" in
 				;;
 		esac
 		;;
-	split)
-		[[ "${HCOM_FIXTURE_REX_SPLIT_FAIL:-0}" == 1 ]] && exit 1
-		[[ -n "${HCOM_FIXTURE_REX_SPLIT_FAIL_LABEL:-}" && "$*" == *"--label $HCOM_FIXTURE_REX_SPLIT_FAIL_LABEL"* ]] && exit 1
-		case "$*" in
-			*'--label implementer'*) print -r -- '{"block_ids":["block:implementer"]}' ;;
-			*'--label reviewer'*) print -r -- '{"block_ids":["block:reviewer"]}' ;;
-			*'--label scout'*) print -r -- '{"block_ids":["block:scout"]}' ;;
-			*'--label plan-codex'*) print -r -- '{"block_ids":["block:plan-codex"]}' ;;
-			*'--label plan-scout-claude'*) print -r -- '{"block_ids":["block:plan-scout-claude"]}' ;;
-			*'--label plan-scout-codex'*) print -r -- '{"block_ids":["block:plan-scout-codex"]}' ;;
-			*'--label insights-consolidator'*) print -r -- '{"block_ids":["block:insights-consolidator"]}' ;;
-			*'--label insights-codex'*) print -r -- '{"block_ids":["block:insights-codex"]}' ;;
-			*'--label insights-scout-claude'*) print -r -- '{"block_ids":["block:insights-scout-claude"]}' ;;
-			*'--label insights-scout-codex'*) print -r -- '{"block_ids":["block:insights-scout-codex"]}' ;;
-		esac
-		;;
-	send)
-		if [[ -n "${HCOM_FIXTURE_REX_SEND_ERROR_BLOCK:-}" && "$*" == *"$HCOM_FIXTURE_REX_SEND_ERROR_BLOCK"* ]]; then
-			exit 1
-		fi
-		;;
 esac
 STUB
 # Reports process states for an idle pane tree (100 -> 101 -> 102) and an agent pane tree (200 -> 201 -> 202).
@@ -237,19 +163,13 @@ case "$2" in
 	*) exit 1 ;;
 esac
 STUB
-chmod +x "$fixture_dir/bin/progress" "$fixture_dir/bin/hcom" "$fixture_dir/bin/git" "$fixture_dir/bin/rex" "$fixture_dir/bin/ps" "$fixture_dir/bin/pgrep"
+chmod +x "$fixture_dir/bin/progress" "$fixture_dir/bin/hcom" "$fixture_dir/bin/rex" "$fixture_dir/bin/ps" "$fixture_dir/bin/pgrep"
 export PATH="$fixture_dir/bin:$PATH"
 export HCOM_FIXTURE_AGENTS="$fixture_dir/agents.json"
-export HCOM_FIXTURE_WORKTREE_CALLS="$fixture_dir/worktree-calls"
-export HCOM_FIXTURE_GIT_CALLS="$fixture_dir/git-calls"
-export HCOM_FIXTURE_MAIN_CHECKOUT="$fixture_dir/Agents"
-export HCOM_FIXTURE_PARKED_GET_CALLS="$fixture_dir/parked-get-calls"
 export HCOM_FIXTURE_WORKTREE_STATE_DIR="$fixture_dir/worktree-state"
-export HCOM_FIXTURE_WORKTREE_ROOT="$fixture_dir"
 export HCOM_FIXTURE_REX_CALLS="$fixture_dir/rex-calls"
 export HCOM_FIXTURE_CLEANUP_CALLS="$fixture_dir/cleanup-calls"
 export XDG_STATE_HOME="$fixture_dir/state"
-export HCOM_FIXTURE_GIT_DIRTY=0
 export ZSH_CONFIG_ROOT="$repo_root"
 export REX_SESSION=fixture-origin-session
 print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
@@ -259,8 +179,8 @@ source "$repo_root/aliases.hcom-workflow.zsh"
 source "$repo_root/aliases.hcom-team.zsh"
 source "$repo_root/aliases.progress.zsh"
 
-source "$repo_root/aliases.hcom-roles.zsh"
-source "$repo_root/aliases.hcom-learn.zsh"
+source "$repo_root/aliases.agent-team.zsh"
+source "$repo_root/aliases.agents.zsh"
 source "$repo_root/aliases.hcom-session.zsh"
 
 # The retained workflows load reset and cleanup without the removed launchers.
@@ -310,64 +230,23 @@ assert_command_error() {
 }
 
 error_file="$fixture_dir/error"  # Captured error output for the exact-text checks below.
-_hcom_read_task_team scout "$fixture_dir/project" tsk_A_B || fail 'task address derives'
-project_tag="${reply[1]}"  # Stable main checkout folder tag for comparisons.
-team_label="${reply[2]}"  # Readable task slug for stop targeting.
-[[ "$project_tag" == Agents && "$team_label" == continue-parallel-task-teams ]] || fail 'task address does not use the main checkout folder'
-[[ "$project_tag$team_label" != *[^a-zA-Z0-9-]* ]] || fail 'task address has unsafe characters'
-_hcom_read_task_team scout "$fixture_dir/tsk_A__B" tsk_A_B || fail 'worktree address derives'
-[[ "${reply[1]}" == "$project_tag" && "${reply[2]}" == "$team_label" ]] || fail 'worktree changes the address'
-_hcom_read_task_team scout "$fixture_dir/project" tsk_a_B || fail 'case-distinct address derives'
-[[ "${reply[2]}" != "$team_label" ]] || fail 'case-distinct tasks collide'
-_hcom_read_task_team scout "$fixture_dir/project" tsk_A-B || fail 'separator-distinct address derives'
-[[ "${reply[2]}" != "$team_label" ]] || fail 'separator-distinct tasks collide'
-if _hcom_read_task_team scout "$fixture_dir/project" tsk_unknown 2>"$error_file"; then
-	fail 'unknown task ID resolved'
-fi
-[[ "$(<"$error_file")" == $'\n'"scout: could not read task tsk_unknown in $fixture_dir/project." ]] || fail 'unknown task read error was misleading'
-if _hcom_read_task_team scout "$fixture_dir/project" tsk_bad_slug 2>/dev/null; then
-	fail 'invalid task slug was rewritten or accepted'
-fi
-HCOM_FIXTURE_PROJECT_SLUG='Bad_Project' _hcom_read_task_team scout "$fixture_dir/project" tsk_A_B || fail 'unused project slug blocked the task address'
-[[ "${reply[1]}" == Agents ]] || fail 'project slug changed the checkout folder tag'
-HCOM_TEAM_PROJECT_TAG=Other _hcom_read_task_team scout "$fixture_dir/project" tsk_A_B || fail 'inherited team tag blocked the task address'
-[[ "${reply[1]}" == Agents ]] || fail 'inherited team tag replaced the checkout folder tag'
-export HCOM_FIXTURE_GIT_LOOKUP_FAIL=1
-assert_command_error "scout: could not find the main checkout for $fixture_dir/project." _hcom_read_task_team scout "$fixture_dir/project" tsk_A_B
-unset HCOM_FIXTURE_GIT_LOOKUP_FAIL
-export HCOM_FIXTURE_GIT_COMMON_DIR="$fixture_dir/Agents/.git/modules/example"
-assert_command_error "scout: could not find the main checkout for $fixture_dir/project." _hcom_read_task_team scout "$fixture_dir/project" tsk_A_B
-unset HCOM_FIXTURE_GIT_COMMON_DIR
-# Records whether a single role reaches the launch boundary.
-#
-# @param  {string}  ...
-#     Role launch arguments.
-_hcom_role_invoke() {
-	role_invoke_calls=$((role_invoke_calls + 1))
-}
 
-mkdir -p "$fixture_dir/roles"
-print -r -- 'Fixture role prompt.' > "$fixture_dir/roles/scout.md"
-print -r -- 'Fixture role prompt.' > "$fixture_dir/roles/orchestrator.md"
-print -r -- 'Fixture role prompt.' > "$fixture_dir/roles/learner.md"
-export HCOM_ROLE_DIR="$fixture_dir/roles"
-role_invoke_calls=0  # Number of single-role launch calls.
-scout_tag="$(_hcom_scoped_tag scout "$PWD")-scout"  # Full role tag for the fixture checkout.
-print -r -- "[{\"tag\":\"$scout_tag\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-if _hcom_launch_role --command scout --tool codex --tag scout --model fixture --role-file scout.md 2>"$error_file"; then
-	fail 'duplicate single role launched'
-fi
-[[ "$(<"$error_file")" == $'\n'"scout: peer already holds $scout_tag. Switch to that agent, or stop it with \"hcom kill peer\" and run scout again." ]] || fail 'single-role duplicate refusal text'
-[[ "$role_invoke_calls" == 0 ]] || fail 'duplicate single role reached the launch boundary'
-print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-_hcom_launch_role --command scout --tool codex --tag scout --model fixture --role-file scout.md || fail 'single role with no live duplicate did not launch'
-[[ "$role_invoke_calls" == 1 ]] || fail 'single role with no live duplicate missed the launch boundary'
+# Record each argument on its own line so spaces inside an argument are visible.
+cat > "$fixture_dir/bin/agent-team" <<'STUB'
+#!/usr/bin/env zsh
+printf '%s\n' "$@" >> "$HCOM_FIXTURE_AGENT_TEAM_CALLS"
+STUB
+chmod +x "$fixture_dir/bin/agent-team"
 
-assert_command_error 'scout: unknown option: --bad' scout --bad
-assert_command_error 'scout: task tsk_A_B has no registered worktree.' scout --task tsk_A_B
+# File recording the arguments passed to the role shortcuts.
+export HCOM_FIXTURE_AGENT_TEAM_CALLS="$fixture_dir/agent-team-calls"
+implementer "$fixture_dir/project folder" --message 'Review this change' || fail 'plain role shortcut did not call agent-team'
+implementer:claude --task tsk_A_B --message 'Review this task' || fail 'provider role shortcut did not call agent-team'
+# Expected arguments from both shortcuts in call order.
+expected_shortcut_calls="$(printf '%s\n' role implementer "$fixture_dir/project folder" --message 'Review this change' role implementer --agent claude --task tsk_A_B --message 'Review this task')"
+[[ "$(<"$HCOM_FIXTURE_AGENT_TEAM_CALLS")" == "$expected_shortcut_calls" ]] || fail 'role shortcuts changed the arguments sent to agent-team'
+
 assert_command_error "agent:resume: 'bad' is not a valid agent name" _hcom_resolve_agent bad
-mkdir -p "$fixture_dir/---"
-assert_command_error "learn:codex: cannot derive a tag from directory: $fixture_dir/---" zsh -c 'source "$1/aliases.hcom-core.zsh"; source "$1/aliases.hcom-learn.zsh"; cd "$2"; _hcom_learning_context learn:codex learn-codex source ""' -- "$repo_root" "$fixture_dir/---"
 
 # Records solo tool launches without starting an installed agent.
 cat > "$fixture_dir/bin/codex" <<'STUB'
@@ -381,7 +260,6 @@ STUB
 chmod +x "$fixture_dir/bin/codex" "$fixture_dir/bin/claude"
 export HCOM_FIXTURE_SOLO_CALLS="$fixture_dir/solo-calls"
 source "$repo_root/aliases.hcom-quota.zsh"
-source "$repo_root/aliases.agents.zsh"
 
 # Records each solo launcher quota request and selects its second account.
 _hcom_quota_allocate() {
@@ -389,216 +267,11 @@ _hcom_quota_allocate() {
 	print -r -- '2 1 0'
 }
 
-unset CODEX_HOME CLAUDE_CONFIG_DIR
+unset CODEX_HOME CLAUDE_CONFIG_DIR HCOM_ACCOUNT
 codex --fixture-codex || fail 'Codex solo fixture launch failed'
 claude --fixture-claude || fail 'Claude solo fixture launch failed'
 expected_solo_calls="$(printf '%s\n' 'codex codex' "codex $HOME/.codex-2 --fixture-codex" 'claude claude' "claude $HOME/.claude-2 --permission-mode auto --fixture-claude")"  # Quota requests and stubbed tool launches in order.
 [[ "$(<"$HCOM_FIXTURE_SOLO_CALLS")" == "$expected_solo_calls" ]] || fail 'solo launchers lost the quota provider or second account'
-
-# Records the learner role and team label without starting an agent.
-#
-# @param  {string}  role
-#     Learner role selected by the public launcher.
-# @param  {string}  ...
-#     Role launch arguments following the configured role.
-_hcom_launch_configured_role() {
-	launched_learner_role="$1"
-	learner_team_label="$HCOM_TEAM_LABEL"
-}
-
-launched_learner_role=""  # Most recent learner role sent to the launch boundary.
-learner_team_label=""  # Most recent learner team label sent to the launch boundary.
-learner_repository_tag="$(_hcom_scoped_tag learn:codex "$PWD")"  # Repository tag shared by fixture learners.
-export REX_BLOCK=block:learner  # Rex pane the fixture learners run in.
-print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-: > "$HCOM_FIXTURE_REX_CALLS"
-
-for provider in claude codex; do
-	learn:$provider --team blue fixture-source fixture-context || fail "labelled $provider learner did not launch"
-	[[ "$learner_team_label" == "learn-$provider-blue" && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *"HCOM_TEAM_LABEL=learn-$provider-blue scout "* ]] || fail "labelled $provider learner and Scout use different labels"
-	[[ "$launched_learner_role" == "learner-$provider" ]] || fail "labelled $provider launcher selected the wrong role"
-
-	learn:$provider fixture-source || fail "unlabelled $provider learner did not launch"
-	[[ "$learner_team_label" == "learn-$provider" && "$(<"$HCOM_FIXTURE_REX_CALLS")" == *"HCOM_TEAM_LABEL=learn-$provider scout "* ]] || fail "unlabelled $provider learner tags changed"
-done
-[[ "$(grep -c '^split -s fixture-origin-session -b block:learner --split=right --ratio 33 --label scout --focus=false -c .* --json$' "$HCOM_FIXTURE_REX_CALLS")" == 4 ]] || fail 'learners did not split their own Rex pane for each Scout'
-[[ "$(grep -c '^send -s fixture-origin-session -b block:scout .* scout ' "$HCOM_FIXTURE_REX_CALLS")" == 4 && "$(grep -c '^send-key -s fixture-origin-session -b block:scout enter$' "$HCOM_FIXTURE_REX_CALLS")" == 4 ]] || fail 'learners did not start every Scout in its Rex pane'
-
-print -r -- "[{\"tag\":\"${learner_repository_tag}-learn-codex-orchestrator\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-prior_learner_pane_calls="$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")"  # Pane count before duplicate and input errors.
-assert_command_error "learn:codex: peer already holds ${learner_repository_tag}-learn-codex-orchestrator. Switch to that agent, or stop it with \"hcom kill peer\" and run learn:codex again. Rerun with --team <label> to start another learner team." learn:codex fixture-source
-[[ "$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")" == "$prior_learner_pane_calls" ]] || fail 'unlabelled duplicate opened a Scout pane'
-
-print -r -- "[{\"tag\":\"${learner_repository_tag}-learn-codex-blue-scout\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-assert_command_error "learn:codex: peer already holds ${learner_repository_tag}-learn-codex-blue-scout. Switch to that agent, or stop it with \"hcom kill peer\" and run learn:codex again. Choose a different --team label to start another learner team." learn:codex --team blue fixture-source
-[[ "$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")" == "$prior_learner_pane_calls" ]] || fail 'labelled duplicate opened a Scout pane'
-print -r -- "[{\"tag\":\"${learner_repository_tag}-learn-codex-blue-orchestrator\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-assert_command_error "learn:codex: peer already holds ${learner_repository_tag}-learn-codex-blue-orchestrator. Switch to that agent, or stop it with \"hcom kill peer\" and run learn:codex again. Choose a different --team label to start another learner team." learn:codex --team blue fixture-source
-[[ "$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")" == "$prior_learner_pane_calls" ]] || fail 'labelled learner duplicate opened a Scout pane'
-
-print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-assert_command_error $'learn:codex: invalid team label: Bad_Label\nlearn:codex: use lowercase letters, numbers, and internal hyphens.\nlearn:codex: usage: learn:codex [--team <label>] <source> [context]' learn:codex --team Bad_Label fixture-source
-assert_command_error $'learn:codex: --team requires a label.\nlearn:codex: usage: learn:codex [--team <label>] <source> [context]' learn:codex --team
-if learn:codex --team blue 2>"$error_file"; then
-	fail 'learner accepted a label without source material'
-fi
-[[ "$(<"$error_file")" == 'learn:codex: usage: learn:codex [--team <label>] <source> [context]' ]] || fail 'missing learner source omitted usage'
-[[ "$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")" == "$prior_learner_pane_calls" ]] || fail 'invalid learner arguments opened a Scout pane'
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-assert_command_error 'learn:codex: each Rex layout pane needs five arguments.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'invalid Rex layout opened a pane'
-
-# The invalid second pane must be refused before the valid first pane opens.
-assert_command_error 'learn:codex: invalid Rex layout parent for the reviewer pane: 2.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 2 right 50 reviewer 'reviewer second'
-assert_command_error 'learn:codex: invalid Rex layout parent for the reviewer pane: abc.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' abc right 50 reviewer 'reviewer second'
-assert_command_error 'learn:codex: invalid Rex layout side for the reviewer pane: diagonal.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 0 diagonal 50 reviewer 'reviewer second'
-assert_command_error 'learn:codex: invalid Rex layout percentage for the reviewer pane: 0.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 0 right 0 reviewer 'reviewer second'
-assert_command_error 'learn:codex: invalid Rex layout percentage for the reviewer pane: 100.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 0 right 100 reviewer 'reviewer second'
-assert_command_error 'learn:codex: invalid Rex layout percentage for the reviewer pane: 50.5.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 0 right 50.5 reviewer 'reviewer second'
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'invalid later Rex layout entry opened a pane'
-
-_hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 1 below 40 reviewer 'reviewer second' || fail 'chained Rex layout did not launch'
-layout_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"  # Rex calls recorded by the latest layout test.
-[[ "$layout_calls" == *'split -s fixture-origin-session -b block:learner --split=right --ratio 50 --label scout'*'split -s fixture-origin-session -b block:scout --split=below --ratio 40 --label reviewer'*'send -s fixture-origin-session -b block:scout scout first'*'send-key -s fixture-origin-session -b block:scout enter'*'send -s fixture-origin-session -b block:reviewer reviewer second'* ]] || fail 'chained Rex layout split or command order changed'
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-export HCOM_FIXTURE_REX_SPLIT_FAIL_LABEL=reviewer
-assert_command_error 'learn:codex: could not set up the reviewer pane in Rex.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 1 below 40 reviewer 'reviewer second'
-layout_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"
-[[ "$layout_calls" == *'split -s fixture-origin-session -b block:learner --split=right'*'split -s fixture-origin-session -b block:scout --split=below'* && "$layout_calls" != *'send -s '* ]] || fail 'a later Rex split failure started a pane command'
-unset HCOM_FIXTURE_REX_SPLIT_FAIL_LABEL
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-export HCOM_FIXTURE_REX_SEND_ERROR_BLOCK=block:scout
-assert_command_error 'learn:codex: could not start the scout pane in Rex.' _hcom_workflow_launch_rex_layout learn:codex "$PWD" 0 right 50 scout 'scout first' 1 below 40 reviewer 'reviewer second'
-layout_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"
-[[ "$layout_calls" == *'split -s fixture-origin-session -b block:learner --split=right'*'split -s fixture-origin-session -b block:scout --split=below'*'send -s fixture-origin-session -b block:scout scout first'* && "$layout_calls" != *'send -s fixture-origin-session -b block:reviewer'* ]] || fail 'failed Rex command typing skipped a split or started a later command'
-unset HCOM_FIXTURE_REX_SEND_ERROR_BLOCK
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-launched_learner_role=not-launched
-export HCOM_FIXTURE_REX_SPLIT_FAIL=1
-assert_command_error 'learn:codex: could not set up the scout pane in Rex.' learn:codex fixture-source
-[[ "$launched_learner_role" == not-launched ]] || fail 'failed Scout pane started the learner'
-[[ "$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")" == 1 && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'send -s '* ]] || fail 'failed Scout split sent a command or retried'
-unset HCOM_FIXTURE_REX_SPLIT_FAIL
-
-unset REX_SESSION
-: > "$HCOM_FIXTURE_REX_CALLS"
-assert_command_error 'learn:codex: open Rex to start a learner.' learn:codex fixture-source
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'learner touched Rex outside a Rex session'
-export REX_SESSION=fixture-origin-session
-unset REX_BLOCK
-assert_command_error 'learn:codex: open Rex to start a learner.' learn:codex fixture-source
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'learner touched Rex without a calling pane'
-
-source "$repo_root/aliases.hcom-plan.zsh"
-
-# Records each planning peer's team label without starting an agent.
-#
-# @param  {string}  ...
-#     Role launch options, ignored by this recorder.
-_hcom_launch_role() {
-	plan_peer_team_labels+=("$HCOM_TEAM_LABEL")
-}
-
-export REX_BLOCK=block:plan-caller  # Calling Rex pane for the planning layout.
-plan_peer_team_labels=()  # Team labels each planning peer launched with, oldest first.
-plan_repository_tag="$(_hcom_scoped_tag plan "$PWD")"  # Repository tag shared by fixture planners.
-
-print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-: > "$HCOM_FIXTURE_REX_CALLS"
-plan --team blue fixture-task || fail 'labelled plan did not launch'
-plan_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"  # Rex calls recorded by the most recent plan launch.
-[[ "$plan_calls" == *'split -s fixture-origin-session -b block:plan-caller --split=right --ratio 50 --label plan-codex'*'split -s fixture-origin-session -b block:plan-caller --split=below --ratio 40 --label plan-scout-claude'*'split -s fixture-origin-session -b block:plan-codex --split=below --ratio 40 --label plan-scout-codex'* ]] || fail 'labelled plan opened the wrong Rex layout'
-[[ "$plan_calls" == *'send -s fixture-origin-session -b block:plan-codex '*'HCOM_PLANNING_WORKFLOW=1 plan:codex --team blue fixture-task'*'send -s fixture-origin-session -b block:plan-scout-claude '*'HCOM_PLANNING_WORKFLOW=1 HCOM_TEAM_LABEL=plan-claude-blue scout'*'send -s fixture-origin-session -b block:plan-scout-codex '*'HCOM_PLANNING_WORKFLOW=1 HCOM_TEAM_LABEL=plan-codex-blue scout'* ]] || fail 'labelled plan commands lost their workflow flag or label'
-[[ "$(print -r -- "$plan_calls" | grep -F -c -- "-c $PWD --json")" == 3 ]] || fail 'plan panes did not open in the launch directory'
-[[ "$(print -r -- "$plan_calls" | grep -c '^split ')" == 3 && "$(print -r -- "$plan_calls" | grep -c '^send -s ')" == 3 && "$(print -r -- "$plan_calls" | grep -c '^send-key -s .* enter$')" == 3 ]] || fail 'labelled plan did not start three new panes'
-[[ "${plan_peer_team_labels[-1]}" == plan-claude-blue ]] || fail 'labelled plan:claude used the wrong team label'
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-plan fixture-task || fail 'unlabelled plan did not launch'
-plan_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"
-[[ "$plan_calls" == *'plan:codex fixture-task'*'HCOM_TEAM_LABEL=plan-claude scout'*'HCOM_TEAM_LABEL=plan-codex scout'* ]] || fail 'unlabelled plan commands changed'
-[[ "${plan_peer_team_labels[-1]}" == plan-claude ]] || fail 'unlabelled plan:claude team label changed'
-
-plan:claude --team blue fixture-task || fail 'labelled plan:claude did not launch'
-[[ "${plan_peer_team_labels[-1]}" == plan-claude-blue ]] || fail 'plan:claude ignored the label'
-plan:codex --team blue fixture-task || fail 'labelled plan:codex did not launch'
-[[ "${plan_peer_team_labels[-1]}" == plan-codex-blue ]] || fail 'plan:codex ignored the label'
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-print -r -- "[{\"tag\":\"${plan_repository_tag}-plan-codex-scout\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-assert_command_error "plan: peer already holds ${plan_repository_tag}-plan-codex-scout. Switch to that agent, or stop it with \"hcom kill peer\" and run plan again. Rerun with --team <label> to start another planning review." plan fixture-task
-print -r -- "[{\"tag\":\"${plan_repository_tag}-plan-claude-blue-orchestrator\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-assert_command_error "plan: peer already holds ${plan_repository_tag}-plan-claude-blue-orchestrator. Switch to that agent, or stop it with \"hcom kill peer\" and run plan again. Choose a different --team label to start another planning review." plan --team blue fixture-task
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'duplicate plan touched Rex'
-
-print -r -- "[{\"tag\":\"${plan_repository_tag}-plan-claude-orchestrator\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-plan --team blue fixture-task || fail 'labelled plan was refused beside a live unlabelled planning team'
-[[ "$(grep -c '^split ' "$HCOM_FIXTURE_REX_CALLS")" == 3 ]] || fail 'labelled plan beside a live unlabelled team did not open panes'
-: > "$HCOM_FIXTURE_REX_CALLS"
-
-print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-assert_command_error $'plan: invalid team label: Bad_Label\nplan: use lowercase letters, numbers, and internal hyphens.\nplan: usage: plan [--team <label>] <task-name>' plan --team Bad_Label fixture-task
-if plan --team blue 2>"$error_file"; then
-	fail 'plan accepted a label without a task name'
-fi
-[[ "$(<"$error_file")" == 'plan: usage: plan [--team <label>] <task-name>' ]] || fail 'missing plan task omitted usage'
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'invalid plan arguments touched Rex'
-
-unset REX_SESSION
-assert_command_error 'plan: open Rex to start a planning review.' plan fixture-task
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'plan touched Rex outside a Rex session'
-export REX_SESSION=fixture-origin-session
-unset REX_BLOCK
-assert_command_error 'plan: open Rex to start a planning review.' plan fixture-task
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'plan touched Rex without a calling pane'
-
-source "$repo_root/aliases.hcom-insights-review.zsh"
-
-export REX_BLOCK=block:insights-caller  # Calling Rex pane for the insights layout.
-insights_report_path="$fixture_dir/insights report.md"  # Readable report whose name checks shell quoting.
-print -r -- 'Insights report' > "$insights_report_path"
-quoted_insights_report_path="${(q)insights_report_path}"  # Report path expected in typed commands.
-insights_repository_tag="$(_hcom_scoped_tag insights "$PWD")"  # The repository prefix of the insights pane tags in this fixture.
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-# A live peer on any one of the five pane tags stops the review before Rex is touched.
-for insights_role_tag in insights-claude-orchestrator insights-codex-orchestrator insights-claude-scout insights-codex-scout insights-reviewer; do
-	print -r -- "[{\"tag\":\"${insights_repository_tag}-${insights_role_tag}\",\"name\":\"peer\"}]" > "$HCOM_FIXTURE_AGENTS"
-	assert_command_error "insights: peer already holds ${insights_repository_tag}-${insights_role_tag}. Switch to that agent, or stop it with \"hcom kill peer\" and run insights again. Stop the running insights review before starting another." insights "$insights_report_path"
-	[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'duplicate insights review touched Rex'
-done
-
-print -r -- '[]' > "$HCOM_FIXTURE_AGENTS"
-CLAUDE_CONFIG_DIR="$HOME/.claude-2" insights "$insights_report_path" || fail 'insights review did not launch'
-insights_calls="$(<"$HCOM_FIXTURE_REX_CALLS")"  # Rex calls recorded by the insights launch.
-[[ "$insights_calls" == *'split -s fixture-origin-session -b block:insights-caller --split=right --ratio 33 --label insights-consolidator'*'split -s fixture-origin-session -b block:insights-caller --split=right --ratio 50 --label insights-codex'*'split -s fixture-origin-session -b block:insights-caller --split=below --ratio 40 --label insights-scout-claude'*'split -s fixture-origin-session -b block:insights-codex --split=below --ratio 40 --label insights-scout-codex'* ]] || fail 'insights opened the wrong Rex layout or split order'
-[[ "$insights_calls" == *"send -s fixture-origin-session -b block:insights-consolidator CLAUDE_CONFIG_DIR="*"/.claude-2 HCOM_INSIGHTS_REVIEW_WORKFLOW=1 insights:consolidate $quoted_insights_report_path"*"send -s fixture-origin-session -b block:insights-codex CLAUDE_CONFIG_DIR="*"/.claude-2 HCOM_INSIGHTS_REVIEW_WORKFLOW=1 insights:codex $quoted_insights_report_path"*'send -s fixture-origin-session -b block:insights-scout-claude CLAUDE_CONFIG_DIR='*'/.claude-2 HCOM_INSIGHTS_REVIEW_WORKFLOW=1 HCOM_TEAM_LABEL=insights-claude scout'*'send -s fixture-origin-session -b block:insights-scout-codex CLAUDE_CONFIG_DIR='*'/.claude-2 HCOM_INSIGHTS_REVIEW_WORKFLOW=1 HCOM_TEAM_LABEL=insights-codex scout'* ]] || fail 'insights pane commands lost the report, Claude config, workflow flag or team label'
-[[ "$(print -r -- "$insights_calls" | grep -F -c -- "-c $PWD --json")" == 4 ]] || fail 'insights panes did not open in the launch directory'
-[[ "$(print -r -- "$insights_calls" | grep -c '^split ')" == 4 && "$(print -r -- "$insights_calls" | grep -c '^send -s ')" == 4 && "$(print -r -- "$insights_calls" | grep -c '^send-key -s .* enter$')" == 4 && "$insights_calls" != *'send -s '*' cd '* ]] || fail 'insights did not start four new panes without changing directory'
-[[ "${plan_peer_team_labels[-1]}" == insights-claude ]] || fail 'insights did not launch the Claude reviewer in the caller pane'
-
-: > "$HCOM_FIXTURE_REX_CALLS"
-if insights 2>"$error_file"; then
-	fail 'insights accepted a missing report path'
-fi
-[[ "$(<"$error_file")" == 'insights: usage: insights <report-path>' ]] || fail 'missing insights report path omitted usage'
-if insights missing-report.md 2>"$error_file"; then
-	fail 'insights accepted an unreadable report file'
-fi
-[[ "$(<"$error_file")" == 'insights: report file is missing or unreadable: missing-report.md' ]] || fail 'unreadable insights report file changed its error'
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'invalid insights report or arguments touched Rex'
-
-unset REX_SESSION
-assert_command_error 'insights: open Rex to start an insights review.' insights "$insights_report_path"
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'insights touched Rex outside a Rex session'
-export REX_SESSION=fixture-origin-session
-unset REX_BLOCK
-assert_command_error 'insights: open Rex to start an insights review.' insights "$insights_report_path"
-[[ ! -s "$HCOM_FIXTURE_REX_CALLS" ]] || fail 'insights touched Rex without a calling pane'
 
 # Moves fixture paths aside so cleanup and reset can test missing saved state.
 #
@@ -1180,4 +853,4 @@ fi
 [[ "$(<"$fixture_dir/reset-error")" == *"the reviewer pane in the 'Team' tab did not return to a shell prompt. Stop the agent there, or close the pane in Rex."* && "$(<"$fixture_dir/reset-output")" == *'restarted implementer; ready as ready-implementer.'* && "$(<"$HCOM_FIXTURE_REX_CALLS")" != *'send -s fixture-origin-session -b block:reviewer '* ]] || fail 'all-peer reset typed into a busy pane or stopped early'
 unset HCOM_FIXTURE_REX_BUSY_BLOCK
 
-print -r -- 'PASS: role launch, solo quota selection, learner and planning labels, insights layout, cleanup, and team reset'
+print -r -- 'PASS: role shortcuts, solo quota selection, cleanup, and team reset'

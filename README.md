@@ -179,13 +179,12 @@ Reports:
 | `environment.zsh`          | Shared `PATH` and command environment for interactive and non-interactive login shells, including the cli-style Bash adapter. |
 | `starship.toml`            | Starship prompt layout, Git status, package version, command duration and background-job configuration.                       |
 | `aliases.agents.zsh`       | Agent setup aliases and the basic Codex, Claude, progress and agents commands.                                                |
+| `aliases.agent-team.zsh`   | Shortcuts for launching standalone agent-team roles.                                                                           |
 | `aliases.config.zsh`       | Colour variables and configuration-editing aliases. Loaded first so shared values are available elsewhere.                    |
 | `aliases.discovery.zsh`    | `alias:list`, `alias:find` and `docs:generate` for browsing commands and maintaining this README.                             |
 | `aliases.doctor.zsh`       | The `zsh:doctor` health check.                                                                                                |
-| `aliases.hcom-core.zsh`    | Shared HCOM launch helpers, role prompts and tag resolution.                                                                  |
+| `aliases.hcom-core.zsh`    | Shared HCOM command errors, account settings and tag resolution.                                                              |
 | `aliases.hcom-team.zsh`    | Team reset and progress task cleanup.                                                                                         |
-| `aliases.hcom-learn.zsh`   | Source-learning learner and Scout launchers.                                                                                  |
-| `aliases.hcom-plan.zsh`    | HCOM plan-review launchers and planning-peer prompts.                                                                         |
 | `aliases.hcom-session.zsh` | HCOM agent resolution and stopped-agent session commands.                                                                     |
 | `aliases.project.zsh`      | `dev`, `build`, `lint` and `test:*` project commands.                                                                         |
 | `aliases.packages.zsh`     | `deps:*` dependency helpers and `package:*` functions for local `@lewishowles/*` development.                                 |
@@ -222,7 +221,15 @@ The pre-commit hook regenerates the command table automatically before each comm
 | `agents` |  | Open the current AGENTS.md file |
 | `claude` |  | Run Claude in auto-mode on the account with more quota headroom |
 | `codex` |  | Run Codex on the account with more quota headroom |
+| `implementer` |  | Start the Implementer through agent-team |
+| `implementer:claude` |  | Start the Claude Implementer through agent-team |
 | `morning` |  | Start the Claude and Codex usage windows on both accounts |
+| `orchestrator` |  | Start the Orchestrator through agent-team |
+| `orchestrator:codex` |  | Start the Codex Orchestrator through agent-team |
+| `reviewer` |  | Start the Reviewer through agent-team |
+| `reviewer:codex` |  | Start the Codex Reviewer through agent-team |
+| `scout` |  | Start the Scout through agent-team |
+| `scout:claude` |  | Start the Claude Scout through agent-team |
 
 ### agents
 
@@ -269,23 +276,6 @@ The pre-commit hook regenerates the command table automatically before each comm
 | Command | Parameters | Description |
 | --- | --- | --- |
 | `agent:resume` |  | Resume a stopped hcom agent by name (hcom r already replays its stored model/tag/role prompt) |
-| `implementer` |  | Start the Implementer hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `implementer:claude` |  | Start the Claude Implementer hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `insights` | <report-path> | Start the complete hcom insights review of a given report file in five Rex panes |
-| `insights:claude` | <report-path> | Start a Claude insights-review peer review of a given report file |
-| `insights:codex` | <report-path> | Start a Codex insights-review peer review of a given report file |
-| `insights:consolidate` | <report-path> | Start a Claude agent that combines both insights reviews of a given report file |
-| `learn:claude` |  | Start a Claude source-learning learner and its dedicated Scout |
-| `learn:codex` |  | Start a Codex source-learning learner and its dedicated Scout |
-| `orchestrator` |  | Start the Orchestrator hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `orchestrator:codex` |  | Start the Codex Orchestrator hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `plan` | [--team <label>] <task-name> | Start the complete hcom plan review of a given task name or path in four Rex panes |
-| `plan:claude` | [--team <label>] <task-name> | Start a Claude planning-peer review of a given task name or path |
-| `plan:codex` | [--team <label>] <task-name> | Start a Codex planning-peer review of a given task name or path |
-| `reviewer` |  | Start the Reviewer hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `reviewer:codex` |  | Start the Codex Reviewer hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `scout` |  | Start the Scout hcom role on the account with more quota headroom; --task <id> joins that task's team |
-| `scout:claude` |  | Start the Claude Scout hcom role on the account with more quota headroom; --task <id> joins that task's team |
 | `team-reset` | scout\|implementer\|reviewer\|all | Restart teammates in their Rex panes, switching accounts or agents when usage runs low |
 
 ### node
