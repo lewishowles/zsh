@@ -183,7 +183,6 @@ Reports:
 | `aliases.config.zsh`       | Colour variables and configuration-editing aliases. Loaded first so shared values are available elsewhere.                    |
 | `aliases.discovery.zsh`    | `alias:list`, `alias:find` and `docs:generate` for browsing commands and maintaining this README.                             |
 | `aliases.doctor.zsh`       | The `zsh:doctor` health check.                                                                                                |
-| `aliases.hcom-core.zsh`    | Error messages for HCOM quota selection.                                                                                      |
 | `aliases.project.zsh`      | `dev`, `build`, `lint` and `test:*` project commands.                                                                         |
 | `aliases.packages.zsh`     | `deps:*` dependency helpers and `package:*` functions for local `@lewishowles/*` development.                                 |
 | `aliases.tools.zsh`        | Tool aliases, file listings, repository helpers, SVG optimisation and agent setup commands.                                   |
@@ -217,8 +216,8 @@ The pre-commit hook regenerates the command table automatically before each comm
 | `acct1` |  | Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 orchestrator) |
 | `acct2` |  | Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 orchestrator) |
 | `agents` |  | Open the current AGENTS.md file |
-| `claude` |  | Run Claude in auto-mode on the account with more quota headroom |
-| `codex` |  | Run Codex on the account with more quota headroom |
+| `claude` |  | Run Claude in auto permission mode on the account chosen by agent-team |
+| `codex` |  | Run Codex on the account chosen by agent-team |
 | `implementer` |  | Start the Implementer through agent-team |
 | `implementer:claude` |  | Start the Claude Implementer through agent-team |
 | `morning` |  | Start the Claude and Codex usage windows on both accounts |

@@ -6,17 +6,12 @@ export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 export VISUAL="zed --wait"
 export EDITOR="$VISUAL"
 
-# @desc  Run Codex on the account with more quota headroom
+# @desc  Run Codex on the account chosen by agent-team
 # @cat   agent
-# @needs agent-quota
+# @needs agent-team
 #
-# Runs Codex on whichever of the two accounts has more quota headroom, matching what
-# the HCOM orchestrator role receives. A session with a single role is doing the orchestrator's
-# job, which is the heavier of the two roles the allocator assigns.
-#
-# An account already chosen by hand, through acct2 or an inherited CODEX_HOME, is left
-# alone. A failed quota probe falls back to the default account and launches anyway, because
-# stopping a single session to ask would cost more than the imbalance it avoids.
+# A non-empty CODEX_HOME takes precedence over the choice from agent-team.
+# If agent-team cannot choose an account, Codex starts on the default account with a warning.
 #
 # @param  {string}  arguments
 #     Optional arguments forwarded to Codex.
@@ -26,8 +21,9 @@ codex() {
 		return
 	fi
 
-	local account_directory  # Config directory for the second account; empty on the default account.
-	account_directory="$(_hcom_quota_account_directory codex codex)"
+	# Home folder to pass to Codex when using a different account.
+	local account_directory
+	account_directory="$(_agent_team_account_directory codex)"
 
 	if [[ -n "$account_directory" ]]; then
 		CODEX_HOME="$account_directory" command codex "$@"
@@ -35,20 +31,12 @@ codex() {
 		command codex "$@"
 	fi
 }
-# @desc  Run Claude in auto-mode on the account with more quota headroom
+# @desc  Run Claude in auto permission mode on the account chosen by agent-team
 # @cat   agent
-# @needs agent-quota
+# @needs agent-team
 #
-# Runs Claude in auto-mode on whichever of the two accounts has more quota headroom, matching
-# what the HCOM orchestrator role receives. A session with a single role is doing the
-# orchestrator's job, which is the heavier of the two roles the allocator assigns.
-#
-# An account already chosen by hand, through acct2 or an inherited CLAUDE_CONFIG_DIR, is left
-# alone. A failed quota probe falls back to the default account and launches anyway, because
-# stopping a single session to ask would cost more than the imbalance it avoids.
-#
-# Reading Claude's quota costs a small Claude call, so the probe's cached reading does most of
-# the work here.
+# A non-empty CLAUDE_CONFIG_DIR takes precedence over the choice from agent-team.
+# If agent-team cannot choose an account, Claude starts on the default account with a warning.
 #
 # @param  {string}  arguments
 #     Optional arguments forwarded to Claude.
@@ -58,13 +46,35 @@ claude() {
 		return
 	fi
 
-	local account_directory  # Config directory for the second account; empty on the default account.
-	account_directory="$(_hcom_quota_account_directory claude claude)"
+	# Home folder to pass to Claude when using a different account.
+	local account_directory
+	account_directory="$(_agent_team_account_directory claude)"
 
 	if [[ -n "$account_directory" ]]; then
 		CLAUDE_CONFIG_DIR="$account_directory" command claude --permission-mode auto "$@"
 	else
 		command claude --permission-mode auto "$@"
+	fi
+}
+
+# Prints the chosen home folder when it differs from the agent's default.
+# Warns on standard error if agent-team cannot supply a home folder.
+#
+# @param  {string}  agent
+#     The agent to choose an account for, either claude or codex.
+_agent_team_account_directory() {
+	# Agent name used in the account request and default home folder.
+	local agent="$1"
+	# Home folder returned by agent-team.
+	local account_directory
+
+	if ! account_directory="$(command agent-team account "$agent")" || [[ -z "$account_directory" ]]; then
+		printf '%s: Could not choose an account with agent-team. Using the default account.\n' "$agent" >&2
+		return 0
+	fi
+
+	if [[ "$account_directory" != "$HOME/.$agent" ]]; then
+		print -r -- "$account_directory"
 	fi
 }
 # @desc  Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 orchestrator)
@@ -84,14 +94,13 @@ acct2() {
 		set -- "$head" "$@"
 	fi
 
-	CLAUDE_CONFIG_DIR="$HOME/.claude-2" CODEX_HOME="$HOME/.codex-2" HCOM_ACCOUNT=2 "$@"
+	CLAUDE_CONFIG_DIR="$HOME/.claude-2" CODEX_HOME="$HOME/.codex-2" "$@"
 }
 
 # @desc  Run any command under the default Claude/Codex account (e.g. acct1 claude, acct1 orchestrator)
 # @cat   agent
 #
-# Naming the default account's directories stops the launchers from picking an account by
-# quota headroom, the same way acct2 does for the second account.
+# Setting the default account's home folders lets the launchers skip account selection.
 acct1() {
 	# Expand one level of alias by hand, for the same reason as acct2.
 	local head="$1"
@@ -104,7 +113,7 @@ acct1() {
 		set -- "$head" "$@"
 	fi
 
-	CLAUDE_CONFIG_DIR="$HOME/.claude" CODEX_HOME="$HOME/.codex" HCOM_ACCOUNT=default "$@"
+	CLAUDE_CONFIG_DIR="$HOME/.claude" CODEX_HOME="$HOME/.codex" "$@"
 }
 
 # @desc  Start the Claude and Codex usage windows on both accounts

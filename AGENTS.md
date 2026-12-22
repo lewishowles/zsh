@@ -21,7 +21,7 @@ Personal macOS Zsh configuration for shell startup, shared environment, aliases,
 
 - Keep login and interactive loaders small. Put reusable environment values in `environment.zsh` and commands in the nearest `aliases.<topic>.zsh` file.
 - Public commands use `# @desc`, `# @cat`, and optional `# @needs` annotations so discovery and README generation stay aligned.
-- Agent aliases live in `aliases.agents.zsh` and standalone role shortcuts live in `aliases.agent-team.zsh`. Worktree cleanup lives in `aliases.progress.zsh`. The HCOM quota selector uses the error helpers in `aliases.hcom-core.zsh`.
+- Agent aliases live in `aliases.agents.zsh` and standalone role shortcuts live in `aliases.agent-team.zsh`. Plain `claude` and `codex` ask `agent-team account` to choose an account when no home folder is set. Worktree cleanup lives in `aliases.progress.zsh`.
 - `README.md` documents setup, repository structure, and the generated command catalogue.
 
 ## Need to know

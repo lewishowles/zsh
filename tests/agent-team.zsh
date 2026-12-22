@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Checks role shortcut arguments and quota selection for solo Claude and Codex launches.
+# Checks role shortcut arguments and account choice for plain Claude and Codex launches.
 
 setopt errexit nounset pipefail
 
@@ -18,8 +18,7 @@ main() {
 	check_role_shortcuts
 
 	source "$repo_root/aliases.agents.zsh"
-	source "$repo_root/aliases.hcom-quota.zsh"
-	check_solo_launches
+	check_launch_accounts
 }
 
 # Checks that each shortcut sends every argument in order, including spaces.
@@ -31,6 +30,18 @@ check_role_shortcuts() {
 	cat > "$fixture_dir/bin/agent-team" <<'STUB'
 #!/usr/bin/env zsh
 printf '%s\n' "$@" >> "$AGENT_TEAM_FIXTURE_CALLS"
+
+if [[ "$1" == account ]]; then
+	case "$AGENT_TEAM_FIXTURE_CHOICE" in
+		second) print -r -- "$HOME/.$2-2" ;;
+		default) print -r -- "$HOME/.$2" ;;
+		failure)
+			print -u2 -r -- 'Account lookup failed.'
+			exit 1
+			;;
+		empty) exit 0 ;;
+	esac
+fi
 STUB
 	chmod +x "$fixture_dir/bin/agent-team"
 
@@ -76,42 +87,78 @@ assert_shortcut() {
 	[[ "$(<"$AGENT_TEAM_FIXTURE_CALLS")" == "$expected_calls" ]] || fail "$shortcut changed the arguments sent to agent-team"
 }
 
-# Checks that each solo launcher requests its provider and uses the selected account.
-check_solo_launches() (
-	# File recording quota requests and launches in order.
-	export HCOM_FIXTURE_SOLO_CALLS="$fixture_dir/solo-calls"
-
+# Checks account choice, fallback and explicit home folders for both launchers.
+check_launch_accounts() (
 	cat > "$fixture_dir/bin/codex" <<'STUB'
 #!/usr/bin/env zsh
-print -r -- "codex ${CODEX_HOME:-} $*" >> "$HCOM_FIXTURE_SOLO_CALLS"
+printf '%s\n' "${CODEX_HOME-<unset>}" "$@"
 STUB
 	cat > "$fixture_dir/bin/claude" <<'STUB'
 #!/usr/bin/env zsh
-print -r -- "claude ${CLAUDE_CONFIG_DIR:-} $*" >> "$HCOM_FIXTURE_SOLO_CALLS"
+printf '%s\n' "${CLAUDE_CONFIG_DIR-<unset>}" "$@"
 STUB
 	chmod +x "$fixture_dir/bin/codex" "$fixture_dir/bin/claude"
 
-	# Records each solo launcher quota request and selects its second account.
-	#
-	# @param  {string}  command_name
-	#     The solo launcher requesting an account.
-	# @param  {string}  provider
-	#     The provider whose quota the launcher requests.
-	_hcom_quota_allocate() {
-		print -r -- "$1 $2" >> "$HCOM_FIXTURE_SOLO_CALLS"
-		print -r -- '2 1 0'
-	}
+	# Agent to launch and home variable that its stub reads.
+	local agent home_variable
+	# Account request and fallback warning expected for the current agent.
+	local account_call fallback_warning
+	# Result the agent-team stub returns for an account request.
+	export AGENT_TEAM_FIXTURE_CHOICE
 
-	unset CODEX_HOME CLAUDE_CONFIG_DIR HCOM_ACCOUNT
-	codex --fixture-codex || fail 'Codex solo fixture launch failed'
-	claude --fixture-claude || fail 'Claude solo fixture launch failed'
+	for agent home_variable in codex CODEX_HOME claude CLAUDE_CONFIG_DIR; do
+		account_call=$'account\n'"$agent"
+		fallback_warning="$agent: Could not choose an account with agent-team. Using the default account."
 
-	# Expected quota requests and stubbed launches for the second account.
-	local expected_solo_calls="$(printf '%s\n' \
-		'codex codex' "codex $HOME/.codex-2 --fixture-codex" \
-		'claude claude' "claude $HOME/.claude-2 --permission-mode auto --fixture-claude")"
-	[[ "$(<"$HCOM_FIXTURE_SOLO_CALLS")" == "$expected_solo_calls" ]] || fail 'solo launchers lost the quota provider or second account'
+		unset "$home_variable"
+		AGENT_TEAM_FIXTURE_CHOICE=second
+		assert_launch_account "$agent" "$HOME/.$agent-2" "$account_call" ''
+
+		unset "$home_variable"
+		AGENT_TEAM_FIXTURE_CHOICE=default
+		assert_launch_account "$agent" '<unset>' "$account_call" ''
+
+		unset "$home_variable"
+		AGENT_TEAM_FIXTURE_CHOICE=failure
+		assert_launch_account "$agent" '<unset>' "$account_call" $'Account lookup failed.\n'"$fallback_warning"
+
+		AGENT_TEAM_FIXTURE_CHOICE=empty
+		assert_launch_account "$agent" '<unset>' "$account_call" "$fallback_warning"
+
+		export "$home_variable=$fixture_dir/custom home"
+		assert_launch_account "$agent" "$fixture_dir/custom home" '' ''
+	done
 )
+
+# Checks the home and arguments seen by the launcher stub, the account request and standard error.
+#
+# @param  {string}  agent
+#     Shell launcher to invoke.
+# @param  {string}  expected_home
+#     Home folder the launched agent should see, or <unset>.
+# @param  {string}  expected_call
+#     Arguments expected by agent-team, one per line, or empty if bypassed.
+# @param  {string}  expected_error
+#     Expected standard error, or empty for a quiet launch.
+assert_launch_account() {
+	# Identifies the agent and account choice in any failure.
+	local launch_case="$1 with account choice ${AGENT_TEAM_FIXTURE_CHOICE} (expected home $2)"
+	# Home variable and arguments expected from the launcher stub.
+	local expected_output="$2"
+	# Output from the launcher stub and the file holding standard error.
+	local launch_output error_file="$fixture_dir/launch-error"
+
+	if [[ "$1" == claude ]]; then
+		expected_output+=$'\n--permission-mode\nauto'
+	fi
+	expected_output+=$'\n--fixture-argument'
+
+	: > "$AGENT_TEAM_FIXTURE_CALLS"
+	launch_output="$("$1" --fixture-argument 2> "$error_file")" || fail "$launch_case did not launch"
+	[[ "$launch_output" == "$expected_output" ]] || fail "$launch_case used the wrong home or arguments"
+	[[ "$(<"$AGENT_TEAM_FIXTURE_CALLS")" == "$3" ]] || fail "$launch_case made an unexpected account request"
+	[[ "$(<"$error_file")" == "$4" ]] || fail "$launch_case produced unexpected standard error"
+}
 
 # Prints the behaviour that failed and stops the test.
 #
@@ -123,4 +170,4 @@ fail() {
 }
 
 main "$@"
-print -- 'PASS: role shortcut arguments and solo launch accounts'
+print -- 'PASS: role shortcut arguments and launch accounts'
