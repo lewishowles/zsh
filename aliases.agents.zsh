@@ -23,7 +23,7 @@ codex() {
 
 	# Home folder to pass to Codex when using a different account.
 	local account_directory
-	account_directory="$(_agent_team_account_directory codex)"
+	account_directory="$(agent_team_account_directory codex)"
 
 	if [[ -n "$account_directory" ]]; then
 		CODEX_HOME="$account_directory" command codex "$@"
@@ -48,7 +48,7 @@ claude() {
 
 	# Home folder to pass to Claude when using a different account.
 	local account_directory
-	account_directory="$(_agent_team_account_directory claude)"
+	account_directory="$(agent_team_account_directory claude)"
 
 	if [[ -n "$account_directory" ]]; then
 		CLAUDE_CONFIG_DIR="$account_directory" command claude --permission-mode auto "$@"
@@ -59,10 +59,12 @@ claude() {
 
 # Prints the chosen home folder when it differs from the agent's default.
 # Warns on standard error if agent-team cannot supply a home folder.
+# The name has no leading underscore because Claude's copy of the shell leaves
+# out functions that start with one, while keeping `claude` and `codex`.
 #
 # @param  {string}  agent
 #     The agent to choose an account for, either claude or codex.
-_agent_team_account_directory() {
+agent_team_account_directory() {
 	# Agent name used in the account request and default home folder.
 	local agent="$1"
 	# Home folder returned by agent-team.
