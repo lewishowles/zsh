@@ -21,11 +21,11 @@ codex() {
 		return
 	fi
 
-	# Home folder to pass to Codex when using a different account.
+	# Home folder of the chosen account, or empty if agent-team could not choose one.
 	local account_directory
 	account_directory="$(agent_team_account_directory codex)"
 
-	if [[ -n "$account_directory" ]]; then
+	if [[ -n "$account_directory" && "$account_directory" != "$HOME/.codex" ]]; then
 		CODEX_HOME="$account_directory" command codex "$@"
 	else
 		command codex "$@"
@@ -38,6 +38,9 @@ codex() {
 # A non-empty CLAUDE_CONFIG_DIR takes precedence over the choice from agent-team.
 # If agent-team cannot choose an account, Claude starts on the default account with a warning.
 #
+# CLAUDE_CONFIG_DIR is set even when the choice is ~/.claude. Without it, Claude keeps its
+# state in ~/.claude.json instead of the ~/.claude/.claude.json file that acct1 uses.
+#
 # @param  {string}  arguments
 #     Optional arguments forwarded to Claude.
 claude() {
@@ -46,7 +49,7 @@ claude() {
 		return
 	fi
 
-	# Home folder to pass to Claude when using a different account.
+	# Home folder of the chosen account, or empty if agent-team could not choose one.
 	local account_directory
 	account_directory="$(agent_team_account_directory claude)"
 
@@ -57,7 +60,7 @@ claude() {
 	fi
 }
 
-# Prints the chosen home folder when it differs from the agent's default.
+# Prints the home folder of the account chosen by agent-team.
 # Warns on standard error if agent-team cannot supply a home folder.
 # The name has no leading underscore because Claude's copy of the shell leaves
 # out functions that start with one, while keeping `claude` and `codex`.
@@ -65,7 +68,7 @@ claude() {
 # @param  {string}  agent
 #     The agent to choose an account for, either claude or codex.
 agent_team_account_directory() {
-	# Agent name used in the account request and default home folder.
+	# Agent name used in the account request and the warning.
 	local agent="$1"
 	# Home folder returned by agent-team.
 	local account_directory
@@ -75,9 +78,7 @@ agent_team_account_directory() {
 		return 0
 	fi
 
-	if [[ "$account_directory" != "$HOME/.$agent" ]]; then
-		print -r -- "$account_directory"
-	fi
+	print -r -- "$account_directory"
 }
 # @desc  Run any command under the second Claude/Codex account (e.g. acct2 claude, acct2 orchestrator)
 # @cat   agent

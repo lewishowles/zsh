@@ -103,6 +103,8 @@ STUB
 	local agent home_variable
 	# Account request and fallback warning expected for the current agent.
 	local account_call fallback_warning
+	# Home folder the agent should see when agent-team chooses the default account.
+	local default_home
 	# Result the agent-team stub returns for an account request.
 	export AGENT_TEAM_FIXTURE_CHOICE
 
@@ -110,13 +112,19 @@ STUB
 		account_call=$'account\n'"$agent"
 		fallback_warning="$agent: Could not choose an account with agent-team. Using the default account."
 
+		# Only Claude needs its home folder set for the default account.
+		default_home='<unset>'
+		if [[ "$agent" == claude ]]; then
+			default_home="$HOME/.claude"
+		fi
+
 		unset "$home_variable"
 		AGENT_TEAM_FIXTURE_CHOICE=second
 		assert_launch_account "$agent" "$HOME/.$agent-2" "$account_call" ''
 
 		unset "$home_variable"
 		AGENT_TEAM_FIXTURE_CHOICE=default
-		assert_launch_account "$agent" '<unset>' "$account_call" ''
+		assert_launch_account "$agent" "$default_home" "$account_call" ''
 
 		unset "$home_variable"
 		AGENT_TEAM_FIXTURE_CHOICE=failure
